@@ -219,7 +219,8 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
     return true;
   }
   if (p === '/api/approvals' && method === 'GET') {
-    ok(res, runtimeState.approvals);
+    // APP 读取 payload.approvals
+    ok(res, { approvals: runtimeState.approvals });
     return true;
   }
   if (p.startsWith('/api/approvals/') && method === 'POST') {
@@ -273,17 +274,34 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
   }
   if (p === '/api/monitor/alerts' && method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-    let lastId = 0;
-    const push = () => {
-      const recent = deps.runtime.data.monitorAlertStore.recent(10);
-      for (const a of recent) {
-        const id = Number(a?.id?.length ? 0 : 0);
-        void id;
-        try { res.write('event: alert\ndata: ' + JSON.stringify(a) + '\n\n'); } catch { /* ignore */ }
+    const sent = new Set<string>();
+    const write = (event: string, data: unknown) => {
+      try { res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); } catch { /* ignore */ }
+    };
+    const pushStatus = () => {
+      const gw = deps.getGateway();
+      const s = gw ? gw.monitorManager.getStatus() : { running: false, alertsToday: 0, items: 0, tradingSession: 'idle' };
+      write('monitor_status', {
+        running: s.running,
+        alertsToday: s.alertsToday,
+        items: Array.isArray((s as any).items) ? (s as any).items.length : s.items,
+        tradingSession: s.tradingSession,
+      });
+    };
+    const pushAlerts = () => {
+      const recent = deps.runtime.data.monitorAlertStore.recent(20);
+      // recent 为倒序，按时间正序补发未推送过的告警
+      for (const a of recent.slice().reverse()) {
+        const id = String(a?.id ?? '');
+        if (!id || sent.has(id)) continue;
+        sent.add(id);
+        if (sent.size > 200) sent.delete(sent.values().next().value as string);
+        write('monitor_alert', a);
       }
     };
-    push();
-    const t = setInterval(push, 10_000);
+    pushStatus();
+    pushAlerts();
+    const t = setInterval(() => { pushAlerts(); pushStatus(); }, 5000);
     req.on('close', () => clearInterval(t));
     return true;
   }
@@ -402,10 +420,15 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
     try {
       const trader = await TradeRouter.getInstance();
       const [balance, positions] = await Promise.all([trader.getBalance(), trader.getPosition()]);
+      const b = balance?.[0];
       ok(res, {
         mode: trader.getMode(),
         liveReady: trader.isLiveReady(),
-        balance: balance?.[0] ?? null,
+        // APP 账户卡片读取的扁平字段
+        totalAssets: b?.assetBalance ?? 0,
+        availableFunds: b?.enableBalance ?? 0,
+        positionMarketValue: b?.marketValue ?? 0,
+        balance: b ?? null,
         positions,
       });
     } catch (e) {
