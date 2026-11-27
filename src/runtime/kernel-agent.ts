@@ -28,6 +28,12 @@ export type KernelAgentOptions = {
   maxTokens?: number;
   /** 工作区（默认 AGENT_WORKSPACE / ~/.hotwave/workspace） */
   workspaceDir?: string;
+  /** 对话历史落库（不传则仅内存；心跳会话不落库） */
+  chatStore?: {
+    history(agentId: string, limit?: number): Array<{ role: 'user' | 'assistant'; content: string; created_at: string }>;
+    append(agentId: string, role: 'user' | 'assistant', content: string, runId?: string, errorMessage?: string): void;
+    clear(agentId: string): number;
+  };
 };
 
 export class KernelAgent {
@@ -55,7 +61,10 @@ export class KernelAgent {
     return () => this.listeners.delete(fn);
   }
 
-  private emit(event: any): void {
+  private emit(event: any, onEvent?: (e: any) => void): void {
+    if (onEvent) {
+      try { onEvent(event); } catch { /* ignore */ }
+    }
     for (const fn of this.listeners) {
       try { fn(event); } catch { /* ignore */ }
     }
@@ -64,19 +73,23 @@ export class KernelAgent {
   async run(
     sessionKey: string,
     userMessage: string,
-    opts?: { runId?: string; timeoutMs?: number; maxToolTurns?: number },
+    opts?: { runId?: string; timeoutMs?: number; maxToolTurns?: number; onEvent?: (event: any) => void },
   ): Promise<any> {
     const runId = opts?.runId ?? ('run-' + Date.now());
     // 双通道：心跳用自己的 lane，不占用也不中断对话；对话反过来也不会中断心跳
     const isHeartbeatLane = sessionKey.startsWith('_heartbeat');
     const controller = isHeartbeatLane ? runtimeState.beginHeartbeat() : runtimeState.begin();
-    const history = this.history.get(sessionKey) ?? [];
+    const history = this.historyFor(sessionKey, isHeartbeatLane);
     const messages = [
       ...history,
       { role: 'user', content: [{ type: 'text', text: userMessage }], timestamp: Date.now() },
     ];
 
-    this.emit({ type: 'agent_start', runId, sessionKey, agentId: this.agentId, model: this.opts.model.id });
+    if (!isHeartbeatLane && this.opts.chatStore) {
+      try { this.opts.chatStore.append(this.agentId, 'user', userMessage, runId); } catch { /* ignore */ }
+    }
+
+    this.emit({ type: 'agent_start', runId, sessionKey, agentId: this.agentId, model: this.opts.model.id }, opts?.onEvent);
 
     let text = '';
     try {
@@ -93,23 +106,26 @@ export class KernelAgent {
         onEvent: (e) => {
           if (e.type === 'delta') {
             text += e.text;
-            this.emit({ type: 'message_delta', runId, sessionKey, delta: e.text });
+            this.emit({ type: 'message_delta', runId, sessionKey, delta: e.text }, opts?.onEvent);
           } else if (e.type === 'reasoning') {
-            this.emit({ type: 'reasoning_delta', runId, sessionKey, delta: e.text });
+            this.emit({ type: 'reasoning_delta', runId, sessionKey, delta: e.text }, opts?.onEvent);
           } else if (e.type === 'tool_start') {
-            this.emit({ type: 'tool_execution_start', runId, sessionKey, toolCallId: e.id, toolName: e.name, args: e.args });
+            this.emit({ type: 'tool_execution_start', runId, sessionKey, toolCallId: e.id, toolName: e.name, args: e.args }, opts?.onEvent);
           } else if (e.type === 'tool_end') {
-            this.emit({ type: 'tool_execution_end', runId, sessionKey, toolCallId: e.id, toolName: e.name, result: e.preview, isError: !e.ok });
+            this.emit({ type: 'tool_execution_end', runId, sessionKey, toolCallId: e.id, toolName: e.name, result: e.preview, isError: !e.ok }, opts?.onEvent);
           } else if (e.type === 'final') {
-            this.emit({ type: 'message_end', runId, sessionKey, text: e.text, message: { role: 'assistant', content: [{ type: 'text', text: e.text }], timestamp: Date.now() } });
+            this.emit({ type: 'message_end', runId, sessionKey, text: e.text, message: { role: 'assistant', content: [{ type: 'text', text: e.text }], timestamp: Date.now() } }, opts?.onEvent);
           }
         },
       });
 
       this.history.set(sessionKey, result.messages);
+      if (!isHeartbeatLane && this.opts.chatStore && result.text) {
+        try { this.opts.chatStore.append(this.agentId, 'assistant', result.text, runId); } catch { /* ignore */ }
+      }
       if (isHeartbeatLane) runtimeState.endHeartbeat();
       else runtimeState.end();
-      this.emit({ type: 'agent_end', runId, sessionKey, messages: result.messages, turns: result.turns, toolCalls: result.toolCallCount });
+      this.emit({ type: 'agent_end', runId, sessionKey, messages: result.messages, turns: result.turns, toolCalls: result.toolCallCount }, opts?.onEvent);
 
       return {
         runId,
@@ -123,7 +139,7 @@ export class KernelAgent {
       const message = (e as Error).message;
       if (isHeartbeatLane) runtimeState.endHeartbeat(message);
       else runtimeState.end(message);
-      this.emit({ type: 'agent_error', runId, sessionKey, error: message });
+      this.emit({ type: 'agent_error', runId, sessionKey, error: message }, opts?.onEvent);
       throw e;
     }
   }
@@ -136,8 +152,27 @@ export class KernelAgent {
     return runtimeState.snapshot({ tools: this.opts.registry.list().length, model: this.opts.model.id });
   }
 
+  /** 历史：内存优先，缺失时从本地库回灌（心跳会话仅内存） */
+  private historyFor(sessionKey: string, heartbeat = sessionKey.startsWith('_heartbeat')): any[] {
+    const cached = this.history.get(sessionKey);
+    if (cached) return cached;
+    if (heartbeat || !this.opts.chatStore) return [];
+    try {
+      const rows = this.opts.chatStore.history(this.agentId, 100);
+      const messages = rows.map((r) => ({
+        role: r.role,
+        content: [{ type: 'text', text: r.content }],
+        timestamp: Date.parse(r.created_at + ' UTC') || Date.now(),
+      }));
+      this.history.set(sessionKey, messages);
+      return messages;
+    } catch {
+      return [];
+    }
+  }
+
   getHistory(sessionKey: string): any[] {
-    return this.history.get(sessionKey) ?? [];
+    return this.historyFor(sessionKey);
   }
 
   async listSessions(): Promise<string[]> {
@@ -146,10 +181,13 @@ export class KernelAgent {
 
   async reset(sessionKey: string): Promise<void> {
     this.history.delete(sessionKey);
+    if (!sessionKey.startsWith('_heartbeat')) {
+      try { this.opts.chatStore?.clear(this.agentId); } catch { /* ignore */ }
+    }
   }
 
   async clearSession(sessionKey: string): Promise<void> {
-    this.history.delete(sessionKey);
+    await this.reset(sessionKey);
   }
 
   // ============== 心跳（主动唤醒） ==============

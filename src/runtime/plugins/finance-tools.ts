@@ -9,7 +9,13 @@ import { createLegacyAdapter } from './adapt-legacy.js';
 
 export const FINANCE_TOOLS_AUTO_APPROVED = true;
 
-const TIMEOUTS: Record<string, number> = { finance_kline: 20_000, market_analysis: 20_000 };
+const TIMEOUTS: Record<string, number> = {
+  finance_kline: 20_000,
+  market_analysis: 30_000,
+  // 全市场快照首次拉取需要遍历多页行情，给足时间（之后命中 10s 缓存）
+  market_anomaly: 90_000,
+  market_big_order: 90_000,
+};
 const DEFAULT_TIMEOUT = 15_000;
 
 export function createFinancePlugin(tools: LegacyTool[], out?: any[]) {

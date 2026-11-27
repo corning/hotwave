@@ -3,9 +3,13 @@
  * hotwave CLI（npm 全局安装后的入口，对应 package.json bin）
  *
  *   hotwave init      初始化 ~/.hotwave（目录 + 工作区模板 + .env 模板），幂等
- *   hotwave start     启动运行时（单进程：HTTP :8791 + 网关 :18789 + 反连 :18791 + 心跳）
+ *   hotwave start     启动运行时（HTTP :8791，内含网关 /ws + 客户端 API + 心跳）
+ *   hotwave pair      生成扫码配对票据（二维码），同一时刻只允许一部手机
+ *   hotwave unpair    解除手机配对（换机 / 丢失设备时使用）
+ *   hotwave devices   查看已配对设备
+ *   hotwave export    备份本地数据库
  *   hotwave paths     打印路径解析结果（排障用）
- *   hotwave doctor    自检：Node 版本 / 目录 / 配置项 / 端口占用
+ *   hotwave doctor    自检：Node 版本 / 目录 / 配置项 / 端口占用 / 配对
  *   hotwave --version 版本号
  *
  * 数据目录与安装目录解耦：一切运行数据在 HOTWAVE_HOME（默认 ~/.hotwave）。
@@ -24,6 +28,8 @@ import {
 } from './common/paths.js';
 import { ensureOcrRuntime, ocrInfo, ocrSelftest, resolvePython } from './common/ocr.js';
 import { currentRuntimeLock } from './common/instance-lock.js';
+import { openDatabase, backupDatabase, databaseFile } from './data/db.js';
+import { DeviceStore } from './data/stores.js';
 
 const require = createRequire(import.meta.url);
 
@@ -105,6 +111,18 @@ async function cmdDoctor(): Promise<void> {
   } else {
     console.log('  · 未运行（无实例锁；单实例策略下第二个进程会被拒绝）');
   }
+  console.log('[data]');
+  try {
+    openDatabase();
+    const dbFile = databaseFile();
+    const size = fs.statSync(dbFile).size;
+    const store = new DeviceStore();
+    const active = store.activeMobile();
+    console.log('  ' + dbFile + '  ✓ ' + (size / 1024).toFixed(0) + ' KB');
+    console.log('  配对     ' + (active ? '✓ ' + (active.name || active.device_id) + '（' + active.platform + '）' : '· 未配对（运行 hotwave pair）'));
+  } catch (e) {
+    console.log('  ✗ 数据库不可用：' + (e as Error).message);
+  }
   console.log('[env]');
   console.log('  ' + envFile + '  ' + (envExists ? '✓' : '✗ 缺失，运行 hotwave init'));
   const hasKey = Boolean(process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
@@ -132,6 +150,91 @@ async function cmdStart(): Promise<void> {
   await import('./runtime/server.js');
 }
 
+// ============== 扫码配对 ==============
+
+async function cmdPair(argv: string[]): Promise<void> {
+  const noQr = argv.includes('--no-qr');
+  const port = process.env.AGENT_RUNTIME_PORT || '8791';
+  const token = process.env.AGENT_RUNTIME_TOKEN || process.env.HOTWAVE_GW_TOKEN || '';
+  let pairUrl = '';
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/pair/ticket`, {
+      method: 'POST',
+      headers: token ? { Authorization: 'Bearer ' + token } : {},
+      signal: AbortSignal.timeout(5000),
+    });
+    const body: any = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(body?.error || body?.message || ('HTTP ' + res.status));
+    pairUrl = String(body?.payload?.url ?? '');
+    if (!pairUrl) throw new Error('运行时未返回配对地址');
+  } catch (e) {
+    const msg = (e as Error).message;
+    console.error('[pair] 无法签发配对票据：' + msg);
+    if (/fetch failed|ECONNREFUSED|HTTP 5\d\d|timeout/i.test(msg)) {
+      console.error('       请先启动运行时：hotwave start');
+    }
+    process.exitCode = 1;
+    return;
+  }
+
+  console.log('');
+  if (!noQr) {
+    try {
+      const QR = await import('qrcode');
+      console.log(await QR.toString(pairUrl, { type: 'terminal', small: true, errorCorrectionLevel: 'M' }));
+    } catch {
+      console.log('（二维码渲染失败，请直接使用下面的链接）');
+    }
+  }
+  console.log('  配对地址：' + pairUrl);
+  console.log('  有效期  ：2 分钟，单次使用');
+  console.log('');
+  console.log('手机 APP 扫码后即完成绑定（无需账号登录）。');
+  console.log('同一实例只允许一部手机；换机请先执行 hotwave unpair。');
+  console.log('');
+}
+
+function cmdUnpair(): void {
+  openDatabase();
+  const store = new DeviceStore();
+  const revoked = store.revokeActiveMobile();
+  if (!revoked) {
+    console.log('[unpair] 当前没有已配对的手机');
+    return;
+  }
+  console.log('[unpair] 已解除配对：' + (revoked.name || revoked.device_id) + '（' + revoked.device_id + '）');
+  console.log('[unpair] 该设备密钥立即失效；重新配对请执行 hotwave pair');
+}
+
+function cmdDevices(): void {
+  openDatabase();
+  const store = new DeviceStore();
+  const rows = store.list(true);
+  if (!rows.length) {
+    console.log('[devices] 尚未配对任何设备');
+    return;
+  }
+  console.log('[devices] 角色     状态     设备 ID              名称            最近连接');
+  for (const d of rows) {
+    const state = d.revoked_at ? '已解绑' : '已配对';
+    console.log(
+      '          ' + d.role.padEnd(9) + '  ' + state.padEnd(8) + '  ' + (d.device_id || '').padEnd(22) + '  ' +
+        (d.name || '').padEnd(14) + '  ' + (d.last_seen_at || '-'),
+    );
+  }
+}
+
+function cmdExport(argv: string[]): void {
+  openDatabase();
+  const target = argv[0] || path.join(
+    hotwavePaths().data,
+    'backup-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.db',
+  );
+  const file = backupDatabase(target);
+  console.log('[export] 数据库已备份: ' + file);
+  console.log('[export] 工作区与登录态未包含；如需完整迁移，请一并复制 ' + hotwavePaths().workspace);
+}
+
 const argv = process.argv.slice(2);
 const cmd = argv[0] || 'help';
 
@@ -147,6 +250,18 @@ switch (cmd) {
     break;
   case 'doctor':
     await cmdDoctor();
+    break;
+  case 'pair':
+    await cmdPair(argv.slice(1));
+    break;
+  case 'unpair':
+    cmdUnpair();
+    break;
+  case 'devices':
+    cmdDevices();
+    break;
+  case 'export':
+    cmdExport(argv.slice(1));
     break;
   case '-v':
   case '--version':
@@ -165,9 +280,14 @@ switch (cmd) {
         '',
         '  init      初始化 ~/.hotwave（工作区模板 + .env + OCR 依赖），幂等',
         '            可选 --no-ocr 跳过 ddddocr 安装',
-        '  start     启动运行时（HTTP :8791 / 网关 :18789 / 反连 :18791）',
+        '  start     启动运行时（HTTP :8791，内含网关 /ws 与客户端 API）',
+        '  pair      生成扫码配对二维码（同一实例只允许一部手机）',
+        '            可选 --no-qr 只打印链接',
+        '  unpair    解除手机配对（换机 / 设备丢失）',
+        '  devices   查看已配对设备',
+        '  export    备份本地数据库（可选目标路径）',
         '  paths     打印路径解析结果',
-        '  doctor    自检（Node / 目录 / 配置 / 端口）',
+        '  doctor    自检（Node / 目录 / 配置 / 端口 / 配对）',
         '',
         '环境变量: HOTWAVE_HOME   覆盖数据目录（默认 ~/.hotwave）',
         '          AGENT_WORKSPACE 覆盖工作区（默认 HOTWAVE_HOME/workspace）',

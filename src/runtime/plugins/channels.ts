@@ -51,7 +51,7 @@ export function createServerBridgePlugin() {
     inject: [],
     async apply(ctx: any, config: any = {}) {
       const enabled = config.enabled === true;
-      ctx.logger?.info?.('[server-bridge] %s', enabled ? '待接入（复用 hotwave-server-client）' : 'disabled');
+      ctx.logger?.info?.('[server-bridge] %s', enabled ? '已停用（单用户独立端不再连后端）' : 'disabled');
     },
   };
 }

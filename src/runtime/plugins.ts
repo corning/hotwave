@@ -19,22 +19,57 @@ import { createNotifierPlugin } from './plugins/channels.js';
 import { createChannelRuntimePlugin } from './plugins/channels-runtime.js';
 import { createDshCompatPlugin } from './plugins/dsh-compat.js';
 
-import { fetchServerOne } from '../tools/hotwave-server-data.js';
+import { ensureMarketDataProvider, fetchServerOne } from '../data/market.js';
+import { openDatabase, closeDatabase, backupDatabase } from '../data/db.js';
+import { TradeStore, HeartbeatStore, MonitorAlertStore, WatchlistStore, ChatStore, DeviceStore, SettingsStore } from '../data/stores.js';
 import { MemoryManager } from '../capabilities/memory.js';
 import { financeTools } from '../tools/finance.js';
 import { traderTools } from '../tools/trader.js';
 import { builtinTools } from '../tools/builtin.js';
 
+export type RuntimeData = {
+  tradeStore: TradeStore;
+  heartbeatStore: HeartbeatStore;
+  monitorAlertStore: MonitorAlertStore;
+  watchlistStore: WatchlistStore;
+  chatStore: ChatStore;
+  deviceStore: DeviceStore;
+  settingsStore: SettingsStore;
+};
+
 export type Runtime = {
   ctx: Context;
   registry: ToolRegistry;
   tools: string[];
+  data: RuntimeData;
 };
 
 export async function buildRuntime(opts: { workspaceDir: string }): Promise<Runtime> {
+  // 本地库 + 行情数据源（direct 默认，零外部服务）
+  openDatabase();
+  await ensureMarketDataProvider();
+
+  const data: RuntimeData = {
+    tradeStore: new TradeStore(),
+    heartbeatStore: new HeartbeatStore(),
+    monitorAlertStore: new MonitorAlertStore(),
+    watchlistStore: new WatchlistStore(),
+    chatStore: new ChatStore(),
+    deviceStore: new DeviceStore(),
+    settingsStore: new SettingsStore(),
+  };
+
   const ctx = new Context();
   const registry = new ToolRegistry();
   ctx.provide('tools', registry);
+  ctx.provide('tradeStore', data.tradeStore);
+  ctx.provide('heartbeatStore', data.heartbeatStore);
+  ctx.provide('monitorAlertStore', data.monitorAlertStore);
+  ctx.provide('watchlistStore', data.watchlistStore);
+  ctx.provide('chatStore', data.chatStore);
+  ctx.provide('deviceStore', data.deviceStore);
+  ctx.provide('settingsStore', data.settingsStore);
+  ctx.provide('database', { backup: backupDatabase, close: closeDatabase });
 
   for (const p of createServicePlugins({ fetchServerOne, MemoryManager, workspaceDir: opts.workspaceDir })) {
     await ctx.plugin(p);
@@ -65,5 +100,6 @@ export async function buildRuntime(opts: { workspaceDir: string }): Promise<Runt
     ctx,
     registry,
     tools: registry.list().map((d) => d.name),
+    data,
   };
 }

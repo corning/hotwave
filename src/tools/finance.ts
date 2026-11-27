@@ -11,7 +11,7 @@
  */
 
 import type { Tool } from "./types.js";
-import { fetchServerOne } from "./hotwave-server-data.js";
+import { fetchServerOne } from "../data/market.js";
 
 // ============== A股/ETF 热股风格排名 ==============
 

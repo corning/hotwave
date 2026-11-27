@@ -10,7 +10,7 @@
 
 import { Balance, Position, Entrust, Deal, PerTrade } from './model.js';
 import type { ITrader, TradeResult } from './it.js';
-import { fetchServerOne } from '../tools/hotwave-server-data.js';
+import { fetchServerOne } from '../data/market.js';
 
 interface PaperPosition {
   stockCode: string;
@@ -99,6 +99,11 @@ export class PaperTrader implements ITrader {
     const today = this.todayStr();
     const name = await this.fetchName(stockCode);
     const fillPrice = price > 0 ? price : await this.getQuotePrice(stockCode);
+    // 行情不可用时 getQuotePrice 返回 0：禁止 0 元成交（否则会以零成本建仓）
+    if (!Number.isFinite(fillPrice) || fillPrice <= 0) {
+      console.warn('[PaperTrader] 买入被拒：无法获取有效行情 ' + stockCode);
+      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0 };
+    }
     const cost = this.calcCost(amount, fillPrice, 'B');
     const total = fillPrice * amount + cost;
     if (total > this.cash) {
@@ -121,6 +126,10 @@ export class PaperTrader implements ITrader {
     }
     const name = pos.stockName;
     const fillPrice = price > 0 ? price : await this.getQuotePrice(stockCode);
+    if (!Number.isFinite(fillPrice) || fillPrice <= 0) {
+      console.warn('[PaperTrader] 卖出被拒：无法获取有效行情 ' + stockCode);
+      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0 };
+    }
     const cost = this.calcCost(amount, fillPrice, 'S');
     // 必须在 applySell 之前算 pnl：applySell 会扣减/删除持仓，之后再取 costPrice 会拿到 0
     // pnl = (卖价 - 含买入手续费的持仓成本) × 数量 - 卖出手续费(佣金+印花税)

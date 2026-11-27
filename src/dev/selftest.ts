@@ -6,7 +6,7 @@
  *   B 运行时 HTTP（health / state / approvals / monitor / abort）
  *   C 工具（9 金融 + 6 交易只读 + 6 命令文件）
  *   D 网关 RPC（connect / agent.state / monitor.status / sessions.list / health）
- *   E hotwave_server（登录 / 控制面 / 审批）
+ *   E legacy 后端（登录 / 控制面 / 审批）—— 独立端模式请优先运行 test:offline
  *   F 模型闭环（真实一次 chat/send，验证工具调用 + final）
  *   G 内置监控引擎（清单/告警进程内、行情走 hotwave_server）
  *

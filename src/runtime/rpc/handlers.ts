@@ -9,7 +9,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { AgentLike } from "../contracts.js";
 import type { MiniAgentEvent } from "../events.js";
 import { linkifyStockMentions } from "../../common/stock-linkify.js";
-import { fetchServerOneGet } from "../../tools/hotwave-server-data.js";
+import { fetchServerOneGet } from "../../data/market.js";
 import {
   ErrorCodes, errorShape,
   PROTOCOL_VERSION, GATEWAY_METHODS, GATEWAY_EVENTS,
@@ -54,6 +54,8 @@ export type HandlerContext = {
   startedAt: number;
   monitorManager: MonitorManager;
   notificationRouter?: NotificationRouter;
+  /** 设备密钥校验（扫码配对）；返回设备信息表示通过 */
+  verifyDevice?: (secret: string) => { device_id: string; role: string; name: string } | undefined;
 };
 
 export type HandlerResult = { ok: boolean; payload?: unknown; error?: ErrorShape };
@@ -72,9 +74,11 @@ function safeEqual(a: string, b: string): boolean {
 const handleConnect: Handler = async (params, client, ctx) => {
   const p = params as { token?: string; nonce?: string } | undefined;
 
-  // token 验证（timingSafeEqual 防计时攻击）
-  if (ctx.token) {
-    if (!p?.token || !safeEqual(p.token, ctx.token)) {
+  // 鉴权：设备密钥（扫码配对）优先，其次网关 Token
+  const submitted = String(p?.token ?? "");
+  const device = submitted && ctx.verifyDevice ? ctx.verifyDevice(submitted) : undefined;
+  if (!device && ctx.token) {
+    if (!submitted || !safeEqual(submitted, ctx.token)) {
       return { ok: false, error: errorShape(ErrorCodes.UNAUTHORIZED, "invalid token") };
     }
   }
@@ -93,6 +97,7 @@ const handleConnect: Handler = async (params, client, ctx) => {
     methods: [...GATEWAY_METHODS],
     events: [...GATEWAY_EVENTS],
     policy: { tickIntervalMs: TICK_INTERVAL_MS, maxPayloadBytes: MAX_PAYLOAD_BYTES },
+    ...(device ? { device: { id: device.device_id, role: device.role, name: device.name } } : {}),
   };
   return { ok: true, payload: hello };
 };

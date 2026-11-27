@@ -23,7 +23,6 @@ import {
   TICK_INTERVAL_MS, MAX_BUFFERED_BYTES, HANDSHAKE_TIMEOUT_MS,
 } from "./protocol.js";
 import { handlers, type GwClient, type BroadcastFn, type HandlerContext } from "./handlers.js";
-import { startHotwaveServerClientIfConfigured } from "./hotwave-server-client.js";
 import { MonitorManager } from "./monitor-manager.js";
 import { NotificationRouter } from "./notification-router.js";
 import { currentTradingSession } from "./trading-session.js";
@@ -102,6 +101,14 @@ export type GatewayServerOptions = {
   port?: number;
   token?: string;
   agent: AgentLike;
+  /** 已存在的 HTTP 服务：在其 /ws 路径提供 WebSocket（单端口） */
+  httpServer?: import("node:http").Server;
+  /** 挂载路径，默认 /ws */
+  wsPath?: string;
+  /** 设备密钥校验（扫码配对后由 APP/桌面端携带） */
+  verifyDevice?: (secret: string) => { device_id: string; role: string; name: string } | undefined;
+  /** 告警落库（本地 monitor_alerts 表） */
+  onAlertPersist?: (alert: unknown) => void;
   /** 主动唤醒配置（A 股交易日定时检查） */
   heartbeat?: {
     /** 是否启用 */
@@ -188,7 +195,14 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
       // 广播到监控页 SSE（APP 监控页展示）
       broadcast("monitor.alert", alert);
 
-      // 既有链路缺失的一环：把告警按 notifications 配置路由到 IM 渠道
+      // 告警落本地库（APP 监控页历史回放）
+      try {
+        opts.onAlertPersist?.(alert);
+      } catch (e) {
+        console.error("[Monitor] 告警落库失败:", (e as Error).message);
+      }
+
+      // 把告警按 notifications 配置路由到 IM 渠道
       try {
         notificationRouter.routeAlert(alert);
       } catch (e) {
@@ -230,12 +244,11 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
     startedAt,
     monitorManager,
     notificationRouter,
+    verifyDevice: opts.verifyDevice,
   };
 
-  // 启动 hotwave-server-client：若配 TRADE_BINDING_ID/SECRET，hotwave 主动连 hotwave_server
-  // 建立长连接（反向调用模式），hotwave_server 通过该连接下发 RPC。未配置则跳过（独立隐私模式）。
-  // 内置监控引擎：清单/告警直接走 MonitorManager，行情走 hotwave_server（失败回落腾讯），
-  // 不再需要单独运行的 Python 瘦客户端进程。
+  // 内置监控引擎：清单/告警直接走 MonitorManager，行情走内置 direct provider。
+  // 已移除 hotwave_server 反向长连接（单用户独立端不再需要）。
   const engineClient = { id: "monitor-engine", socket: null as unknown as GwClient["socket"], authed: true };
   const monitorEngine = startMonitorEngine({
     enabled: opts.monitor?.enabled ?? false,
@@ -255,10 +268,6 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
   });
   monitorManager.setRunning(monitorEngine.status().enabled);
 
-  startHotwaveServerClientIfConfigured(ctx).catch((e) => {
-    console.warn("[Gateway] hotwave-server-client 启动失败:", (e as Error).message);
-  });
-
   // HTTP 服务
   const httpServer = http.createServer((_req, res) => {
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -268,7 +277,7 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
   // WebSocket 服务
   const wss = new WebSocketServer({ server: httpServer });
 
-  wss.on("connection", (socket) => {
+  const attachConnectionHandler = (target: WebSocketServer) => target.on("connection", (socket) => {
     const connId = newId();
     const client: GwClient = { id: connId, socket, authed: false };
     clients.add(client);
@@ -330,6 +339,24 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
     });
   });
 
+  attachConnectionHandler(wss);
+
+  // 同端口 /ws（单端口暴露：Tailscale serve 只需一个入口）
+  let embeddedWss: WebSocketServer | null = null;
+  if (opts.httpServer) {
+    embeddedWss = new WebSocketServer({ noServer: true });
+    attachConnectionHandler(embeddedWss);
+    const expected = opts.wsPath ?? "/ws";
+    opts.httpServer.on("upgrade", (req, socket, head) => {
+      let pathname = "";
+      try { pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname; } catch { return; }
+      if (pathname !== expected) return;
+      embeddedWss!.handleUpgrade(req, socket as any, head, (ws) => {
+        embeddedWss!.emit("connection", ws, req);
+      });
+    });
+  }
+
   // Tick 定时器（30s tick 广播，可丢弃）
   const tickTimer = setInterval(() => {
     broadcast("tick", { ts: Date.now() }, { dropIfSlow: true });
@@ -366,7 +393,7 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
       activeHours,
     });
 
-    // 永久订阅 agent 事件：heartbeat 简报路由到 IM 渠道 + 直写 hotwave_server heartbeat_reports 表。
+    // 永久订阅 agent 事件：heartbeat 简报路由到 IM 渠道（落库由回调内的 recordHeartbeatReport 完成）。
     // 简报已彻底移出 chat 体系：不再 broadcast("chat", _heartbeat_)，避免串扰/截断用户聊天流。
     unsubHeartbeat = agent.subscribe((event: any) => {
       if ("sessionKey" in event && isHeartbeatSessionKey(event.sessionKey as string)) {
@@ -523,6 +550,7 @@ ${inSession ? "盘中阶段：按上方 STRATEGY.md 策略自主决策买卖（t
       restartExpectedMs: closeOpts?.restartExpectedMs ?? null,
     });
     monitorEngine.stop();
+    try { embeddedWss?.close(); } catch { /* ignore */ }
     clearInterval(tickTimer);
     for (const c of clients) {
       try { c.socket.close(1012, "service restart"); } catch { }

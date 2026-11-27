@@ -66,6 +66,7 @@ export type HotwavePaths = {
   sessions: string;
   venv: string;
   logs: string;
+  data: string;
   templates: string;
   envExample: string;
 };
@@ -91,6 +92,7 @@ export function hotwavePaths(): HotwavePaths {
     sessions: path.join(home, 'sessions'),
     venv: path.join(home, 'venv'),
     logs: path.join(home, 'logs'),
+    data: path.join(home, 'data'),
     templates: path.join(packageRoot, 'workspace-templates'),
     envExample: path.join(packageRoot, '.env.example'),
   };
@@ -141,7 +143,7 @@ export function ensureHotwaveHome(opts?: { workspaceDir?: string; quiet?: boolea
   const cwd = opts?.cwd ?? process.cwd();
   const created: string[] = [];
 
-  for (const dir of [p.home, ws, p.config, p.sessions, p.logs]) {
+  for (const dir of [p.home, ws, p.config, p.sessions, p.logs, p.data]) {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
       created.push(dir);
@@ -250,6 +252,7 @@ export function describePaths() {
     row('.env', p.envFile),
     row('config', p.config),
     row('sessions', p.sessions),
+    row('data', p.data),
     row('ocr venv', p.venv),
   ];
 }

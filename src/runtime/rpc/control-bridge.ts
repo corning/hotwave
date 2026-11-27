@@ -6,8 +6,8 @@
  * 2. 中断（abort）：由 handlers.ts 的 chat.abort 直接调 agent.abort(runId)，本模块不管。
  * 3. 状态（state）：approvals.list / 待审批数量，供 APP 展示。
  *
- * 事件上行：通过 setEventSink 注入 hotwave-server-client 的 sendEvent，
- * 使 approval.request / approval.resolved 能经 WS 上行到 hotwave_server，再由 SSE 推给手机。
+ * 事件上行：通过 setEventSink 注入上行通道，使 approval.request / approval.resolved
+ * 能经 WebSocket 推送给已配对客户端。
  * 未配置 hotwave-server-client（独立隐私模式）时 sink 为空，审批仍可在本地 CLI 完成。
  */
 

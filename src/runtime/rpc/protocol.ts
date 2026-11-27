@@ -60,6 +60,8 @@ export type HelloOk = {
   methods: string[];
   events: string[];
   policy: { tickIntervalMs: number; maxPayloadBytes: number };
+  /** 设备鉴权成功时返回，供客户端展示配对信息 */
+  device?: { id: string; role: string; name: string };
 };
 
 // ============== 帧验证（类型守卫） ==============

@@ -32,7 +32,7 @@ export class MonitorManager {
   private startedAt = Date.now();
   private _running = false;
   private _tradingSession = "idle";
-  // public：允许 hotwave-server-client 包装（alert/statusChange 同时上行 hotwave_server）
+  // public：允许网关/API 层包装（alert/statusChange 同时推送客户端）
   onAlert?: AlertCallback;
   onStatusChange?: StatusChangeCallback;
 
