@@ -458,6 +458,18 @@ hotwave export /path/to.db    # 指定目标
 
 ## 13. 开发与测试
 
+手机端（可选）单独构建：
+
+```bash
+cd apps/mobile
+flutter pub get
+flutter analyze
+flutter build apk --debug
+```
+
+桌面端目录 `apps/desktop` 为占位，方案确认后再迁入。
+
+
 ```bash
 pnpm install
 pnpm build            # tsc
