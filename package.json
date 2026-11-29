@@ -25,6 +25,7 @@
     "src/**",
     "workspace-templates/**",
     "skills/**",
+    "docs/**",
     "requirements.txt",
     ".env.example",
     "README.md",

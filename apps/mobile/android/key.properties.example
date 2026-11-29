@@ -1,0 +1,7 @@
+# 复制为 key.properties 后填入自己的密钥（该文件与 keys/ 目录都不入库）
+# 生成：keytool -genkeypair -v -keystore keys/hotwave-release.jks -alias hotwave \
+#        -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=..., O=..., C=CN"
+storeFile=../keys/hotwave-release.jks
+storePassword=REPLACE_ME
+keyAlias=hotwave
+keyPassword=REPLACE_ME

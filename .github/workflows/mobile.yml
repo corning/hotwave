@@ -1,0 +1,21 @@
+name: mobile (manual)
+
+# 手机端依赖鸿蒙分支 Flutter（oh-3.22.0）与 gitee 上的 OHOS fork 插件。
+# 标准 GitHub Runner 暂无该工具链，故先保留为手动触发；接入自建 Runner 后再启用 push 触发。
+on:
+  workflow_dispatch:
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.22.1'
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze

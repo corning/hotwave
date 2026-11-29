@@ -1,0 +1,67 @@
+name: hotwave_app
+description: 热浪金融 - 金融AI Agent用户终端APP
+publish_to: 'none'
+version: 1.0.0
+
+environment:
+  sdk: ">=3.4.0"
+  flutter: ">=3.22.1-0.0.pre.28"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_preferences:
+    git:
+      url: "https://gitee.com/openharmony-sig/flutter_packages.git"
+      path: "packages/shared_preferences/shared_preferences"
+  dio: ^5.7.0
+  flutter_riverpod: ^2.2.0
+  tdesign_flutter: ^0.2.0
+  go_router: ^12.1.1
+  # WebView：openharmony-sig fork 含 ohos 平台实现（android/ios/ohos 三端自动解析），
+  # 与 image_picker_ohos 同源适配。web 端 fork 未声明平台，用 kIsWeb 降级。
+  webview_flutter:
+    git:
+      url: "https://gitee.com/openharmony-sig/flutter_packages.git"
+      path: "packages/webview_flutter/webview_flutter"
+  # url_launcher：openharmony-sig fork 含 ohos 平台实现，用于跳转应用商店（APP 更新指引）。
+  url_launcher:
+    git:
+      url: "https://gitee.com/openharmony-sig/flutter_packages.git"
+      path: "packages/url_launcher/url_launcher"
+  flutter_markdown: ^0.7.4
+  image_picker: ^1.0.8
+  # image_picker:
+  #     url: https://gitcode.com/openharmony-tpc/flutter_packages.git
+  #     path: packages/image_picker/image_picker
+  flutter_svg: ^2.0.9
+  flutter_kline:
+    path: packages/flutter_kline
+  # HarmonyOS/ohos 端实现：federated 插件，仅在 ohos 平台被路由到。
+  image_picker_ohos:
+    git:
+      url: "https://gitee.com/openharmony-sig/flutter_packages.git"
+      ref: "br_image_picker-v1.1.2_ohos"
+      path: "packages/image_picker/image_picker_ohos"
+  file_picker: ^8.3.2
+  lottie: ^3.1.3
+  mobile_scanner: ^5.2.3
+
+dependency_overrides:
+  # tdesign_flutter 0.2.0 硬依赖 image_picker:1.0.8（精确版本），pub 标准版不支持 ohos。
+  # 用 openharmony-sig 的 ohos 适配 fork(1.1.2) 覆盖，API 与 1.0.8 兼容。
+  image_picker:
+    git:
+      url: "https://gitee.com/openharmony-sig/flutter_packages.git"
+      ref: "br_image_picker-v1.1.2_ohos"
+      path: "packages/image_picker/image_picker"
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^2.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/

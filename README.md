@@ -5,9 +5,30 @@
 ![Node](https://img.shields.io/badge/node-%3E%3D22-339933)
 ![SQLite](https://img.shields.io/badge/storage-SQLite-003B57)
 ![License](https://img.shields.io/badge/license-MIT-blue)
+![Mobile](https://img.shields.io/badge/mobile-Flutter-02569B)
+
+## 仓库结构
+
+本仓库包含核心运行时与可选客户端，**核心可独立运行**，客户端不参与 npm 发布：
+
+| 目录 | 内容 | 是否必需 |
+|------|------|----------|
+| 根目录 | 核心运行时 / npm 包 `hotwave`（CLI + Agent + 数据 + 交易） | 必需 |
+| [apps/mobile](https://github.com/corning/hotwave/tree/main/apps/mobile) | Flutter 手机端（扫码配对、对话、行情、交易记录、简报） | 可选 |
+| [apps/desktop](https://github.com/corning/hotwave/tree/main/apps/desktop) | 桌面端（Tauri + Vue，目录预留，尚未实现） | 可选 |
+| [docs](docs) | 客户端接口契约与配对说明 | 文档 |
+
+```bash
+pnpm install && pnpm build && pnpm start      # 只跑核心
+cd apps/mobile && flutter pub get && flutter run   # 可选手机端
+```
+
+- 客户端契约：[docs/client-api.md](docs/client-api.md)
+- 配对与 Tailscale：[docs/pairing.md](docs/pairing.md)
 
 ## 目录
 
+- [仓库结构](#仓库结构)
 - [1. 项目简介](#1-项目简介)
 - [2. 功能特性](#2-功能特性)
 - [3. 系统架构](#3-系统架构)
@@ -108,20 +129,13 @@ tailscale serve --bg --https=443 http://127.0.0.1:8791
 ## 4. 目录结构
 
 ```
-.
-├── src/
+hotwave/
+├── src/                       核心运行时（npm 包 hotwave）
 │   ├── cli.ts                 CLI（init/start/pair/unpair/devices/export/doctor）
 │   ├── kernel/                Agent 循环与插件内核
 │   ├── data/                  SQLite、数据仓库、行情 provider
-│   │   ├── db.ts
-│   │   ├── stores.ts
-│   │   └── providers/
-│   │       ├── direct.ts      内置直连（默认）
-│   │       ├── server.ts      兼容旧后端（可选）
-│   │       └── direct/        行情解析（腾讯/东财/同花顺）
 │   ├── runtime/               运行时、客户端 API、网关、配对
-│   ├── tools/                 行情/交易/文件工具
-│   ├── trader/                交易路由、模拟盘、实盘
+│   ├── tools/ / trader/       工具、交易路由、模拟盘、实盘
 │   ├── channels/              IM 渠道
 │   ├── capabilities/          长期记忆
 │   ├── common/                路径/环境/锁/OCR
@@ -129,6 +143,11 @@ tailscale serve --bg --https=443 http://127.0.0.1:8791
 ├── workspace-templates/       Agent 工作区模板
 ├── skills/auto-trade/         自动交易技能说明
 ├── scripts/dev.mjs            开发启动器（自动选择 Node >= 22）
+├── docs/                      客户端契约与配对说明
+├── apps/
+│   ├── mobile/                Flutter 手机端（可选）
+│   │   └── packages/flutter_kline/   vendored K 线组件（Apache-2.0）
+│   └── desktop/               桌面端（预留，可选）
 ├── .env.example               配置模板
 └── README.md
 ```
@@ -280,6 +299,8 @@ hotwave unpair     # 解除配对（换机或设备丢失时使用）
 OCR：`HOTWAVE_PYTHON` 指定解释器，`HOTWAVE_PIP_INDEX` 指定 pip 源。
 
 ## 7. 客户端接入（APP / 桌面端）
+
+> 完整契约见 [docs/client-api.md](docs/client-api.md)；配对与 Tailscale 见 [docs/pairing.md](docs/pairing.md)。手机端源码在 [apps/mobile](https://github.com/corning/hotwave/tree/main/apps/mobile)。
 
 ### 7.1 配对协议
 

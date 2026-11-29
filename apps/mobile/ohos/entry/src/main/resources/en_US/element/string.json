@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "HotWave"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "HotWave - Financial AI Agent Terminal"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "HotWave"
+    }
+  ]
+}

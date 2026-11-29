@@ -13,3 +13,14 @@ workspace/
 .venv/
 # requirements.txt
 .hotwave/
+# 可选客户端构建产物
+apps/mobile/build/
+apps/mobile/.dart_tool/
+apps/mobile/.flutter-plugins
+apps/mobile/.flutter-plugins-dependencies
+apps/mobile/**/Flutter/ephemeral/
+apps/mobile/ohos/local.properties
+apps/mobile/ohos/keys/
+apps/desktop/node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/

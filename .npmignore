@@ -1,0 +1,8 @@
+# npm 包只包含核心运行时与文档；客户端不随包分发
+apps/
+.github/
+scripts/
+.gitignore
+.npmignore
+pnpm-workspace.yaml
+*.tgz

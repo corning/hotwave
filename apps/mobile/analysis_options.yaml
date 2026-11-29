@@ -1,0 +1,6 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    # vendored 第三方 K 线组件（Apache-2.0），不作为本项目代码治理范围
+    - packages/flutter_kline/**

@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "模块描述"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "热浪金融 - 金融AI Agent用户终端"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "热浪金融"
+    }
+  ]
+}

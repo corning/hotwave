@@ -1,0 +1,14 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "Please describe the basic information.",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {
+    "shared_preferences_ohos": "file:../har/shared_preferences_ohos.har",
+    "image_picker_ohos": "file:../har/image_picker_ohos.har",
+    "webview_flutter_ohos": "file:../har/webview_flutter_ohos.har",
+    "url_launcher_ohos": "file:../har/url_launcher_ohos.har"
+  }
+}

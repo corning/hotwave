@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- 白色圆角背景 -->
+  <rect width="512" height="512" rx="128" ry="128" fill="#FFFFFF"/>
+  <!-- 火红色居中火焰图标 -->
+  <text x="256" y="256" font-size="280" text-anchor="middle" dominant-baseline="central" fill="#E53935" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">🔥</text>
+</svg>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  发布构建的网络安全配置：只允许 HTTPS。
+
+  自托管主机推荐用 tailscale serve 把 http://127.0.0.1:8000 以 https 暴露出去，
+  手机端填 https://<host>.tailnet.ts.net（合法证书，符合本配置）。
+
+  本地/内网用明文 http 调试：请用 debug 构建，src/debug/res/xml 下的同名文件会覆盖本配置。
+  不要把明文放行带进发布包。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
