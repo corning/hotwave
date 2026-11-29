@@ -527,8 +527,8 @@ curl http://127.0.0.1:8791/api/health
 | 部分 | 许可证 |
 |------|--------|
 | 核心运行时（仓库根目录、npm 包 `hotwave`） | **MIT**，详见 [LICENSE](LICENSE) |
-| [apps/mobile](apps/mobile) | **仅个人使用免费**（非商业），详见 [apps/mobile/LICENSE](apps/mobile/LICENSE) |
-| [apps/desktop](apps/desktop) | **仅个人使用免费**（非商业），详见 [apps/desktop/LICENSE](apps/desktop/LICENSE) |
+| [apps/mobile](https://github.com/corning/hotwave/tree/main/apps/mobile) | **仅个人使用免费**（非商业），详见 [apps/mobile/LICENSE](https://github.com/corning/hotwave/blob/main/apps/mobile/LICENSE) |
+| [apps/desktop](https://github.com/corning/hotwave/tree/main/apps/desktop) | **仅个人使用免费**（非商业），详见 [apps/desktop/LICENSE](https://github.com/corning/hotwave/blob/main/apps/desktop/LICENSE) |
 | `apps/mobile/packages/flutter_kline` | Apache-2.0（第三方，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)） |
 
 客户端允许个人免费使用、复制与修改；**任何商业使用需获得书面授权**（付费服务、商业产品集成、企业内部商业使用均包含在内）。

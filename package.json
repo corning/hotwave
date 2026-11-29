@@ -29,7 +29,8 @@
     "requirements.txt",
     ".env.example",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "exports": {
     ".": "./dist/src/index.js"
