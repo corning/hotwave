@@ -122,4 +122,8 @@ flutter pub get
 
 ## License
 
-MIT License，详见 [LICENSE](LICENSE)。
+**仅个人使用免费**（非商业许可），详见 [LICENSE](LICENSE)。
+
+- 个人可免费使用、复制、修改；
+- 商业使用（含付费服务、商业产品集成、企业内部商业使用）需获得书面授权；
+- 第三方组件 `flutter_kline` 仍为 Apache-2.0，见仓库根 `THIRD_PARTY_NOTICES.md`。

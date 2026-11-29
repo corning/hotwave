@@ -1,0 +1,54 @@
+HotWave Desktop Client License (Personal Use Only)
+Version 1.0
+Copyright (c) 2026 Corning
+
+This license applies only to this client application. The HotWave core runtime
+(repository root) is licensed separately under the MIT License.
+
+1. Grant
+Subject to the terms below, you are granted a free, non-exclusive,
+non-transferable, revocable license to use, copy, and modify this software
+for your own personal, non-commercial purposes.
+
+2. Conditions
+   a. You must retain this license file and all copyright notices.
+   b. Redistribution of the source code or binaries, if permitted for personal
+      use, must include this license and must not be sold or bundled with a
+      paid product or service.
+   c. Modifications are allowed for personal use; modified versions remain
+      subject to this license.
+
+3. Restrictions
+   a. COMMERCIAL USE IS PROHIBITED without prior written permission from the
+      copyright holder. Commercial use includes, but is not limited to:
+      selling, renting, licensing, or sublicensing this software; using it
+      to provide paid services; bundling it into a commercial product;
+      internal business use by a for-profit organization.
+   b. You may not remove or obscure copyright, license, or attribution notices.
+   c. You may not use the name "HotWave" or its marks to endorse derivative
+      products without permission.
+
+4. Third-party components
+This software includes third-party components with their own licenses.
+In particular, the vendored `flutter_kline` package under
+`apps/mobile/packages/flutter_kline` is licensed under the Apache License 2.0
+and remains governed by that license. See THIRD_PARTY_NOTICES.md.
+
+5. No warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE
+OR OTHER DEALINGS IN THE SOFTWARE.
+
+6. Commercial licensing
+To obtain commercial rights, contact the maintainer via
+https://github.com/corning/hotwave/issues
+
+---
+
+简要中文说明（以英文正文为准）：
+本许可证仅适用于本客户端，允许个人免费使用、复制和修改；
+禁止任何商业使用（包括付费服务、商业产品集成、企业内部商业使用）；
+必须保留本许可证与版权声明；商业授权请联系维护者。

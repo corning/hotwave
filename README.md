@@ -4,19 +4,19 @@
 
 ![Node](https://img.shields.io/badge/node-%3E%3D22-339933)
 ![SQLite](https://img.shields.io/badge/storage-SQLite-003B57)
-![License](https://img.shields.io/badge/license-MIT-blue)
+![License](https://img.shields.io/badge/core-MIT-brightgreen) ![License](https://img.shields.io/badge/apps-personal%20use%20only-orange)
 ![Mobile](https://img.shields.io/badge/mobile-Flutter-02569B)
 
 ## 仓库结构
 
 本仓库包含核心运行时与可选客户端，**核心可独立运行**，客户端不参与 npm 发布：
 
-| 目录 | 内容 | 是否必需 |
-|------|------|----------|
-| 根目录 | 核心运行时 / npm 包 `hotwave`（CLI + Agent + 数据 + 交易） | 必需 |
-| [apps/mobile](https://github.com/corning/hotwave/tree/main/apps/mobile) | Flutter 手机端（扫码配对、对话、行情、交易记录、简报） | 可选 |
-| [apps/desktop](https://github.com/corning/hotwave/tree/main/apps/desktop) | 桌面端（Tauri + Vue，目录预留，尚未实现） | 可选 |
-| [docs](docs) | 客户端接口契约与配对说明 | 文档 |
+| 目录 | 内容 | 是否必需 | 许可证 |
+|------|------|----------|--------|
+| 根目录 | 核心运行时 / npm 包 `hotwave`（CLI + Agent + 数据 + 交易） | 必需 | MIT |
+| [apps/mobile](https://github.com/corning/hotwave/tree/main/apps/mobile) | Flutter 手机端（扫码配对、对话、行情、交易记录、简报） | 可选 | 仅个人使用免费 |
+| [apps/desktop](https://github.com/corning/hotwave/tree/main/apps/desktop) | 桌面端（Tauri + Vue，目录预留，尚未实现） | 可选 | 仅个人使用免费 |
+| [docs](docs) | 客户端接口契约与配对说明 | 文档 | 同所属组件 |
 
 ```bash
 pnpm install && pnpm build && pnpm start      # 只跑核心
@@ -522,6 +522,16 @@ curl http://127.0.0.1:8791/api/health
 
 ## 16. License
 
-MIT License，详见 [LICENSE](LICENSE)。
+本仓库采用**分组件授权**：
 
-Copyright (c) 2026 voocel
+| 部分 | 许可证 |
+|------|--------|
+| 核心运行时（仓库根目录、npm 包 `hotwave`） | **MIT**，详见 [LICENSE](LICENSE) |
+| [apps/mobile](apps/mobile) | **仅个人使用免费**（非商业），详见 [apps/mobile/LICENSE](apps/mobile/LICENSE) |
+| [apps/desktop](apps/desktop) | **仅个人使用免费**（非商业），详见 [apps/desktop/LICENSE](apps/desktop/LICENSE) |
+| `apps/mobile/packages/flutter_kline` | Apache-2.0（第三方，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)） |
+
+客户端允许个人免费使用、复制与修改；**任何商业使用需获得书面授权**（付费服务、商业产品集成、企业内部商业使用均包含在内）。
+
+Copyright (c) 2026 voocel（核心运行时）  
+Copyright (c) 2026 Corning（手机端 / 桌面端）
