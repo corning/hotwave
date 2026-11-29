@@ -78,7 +78,7 @@ export class HeartbeatScheduler {
 export type ServiceDeps = {
   /** 工作区（默认 ~/.hotwave/workspace） */
   workspaceDir?: string;
-  fetchServerOne: (path: string, body?: Record<string, unknown>) => Promise<{ ok: boolean; data?: any; error?: string }>;
+  fetchMarket: (path: string, body?: Record<string, unknown>) => Promise<{ ok: boolean; data?: any; error?: string }>;
   MemoryManager?: any;
 };
 
@@ -96,7 +96,7 @@ export function createServicePlugins(deps: ServiceDeps) {
       name: 'market-data',
       inject: [],
       apply(ctx: any) {
-        ctx.provide('marketData', new MarketData(deps.fetchServerOne));
+        ctx.provide('marketData', new MarketData(deps.fetchMarket));
       },
     },
     {

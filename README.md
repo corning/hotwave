@@ -109,7 +109,7 @@ tailscale serve --bg --https=443 http://127.0.0.1:8791
 | 层 | 目录 | 职责 |
 |----|------|------|
 | 内核 | [src/kernel](src/kernel) | Agent 循环、事件流、工具契约与注册表、参数校验、SSE 编码 |
-| 数据 | [src/data](src/data) | SQLite、单用户数据仓库、行情 provider（direct / server） |
+| 数据 | [src/data](src/data) | SQLite、单用户数据仓库、内置行情 provider（direct） |
 | 运行时 | [src/runtime](src/runtime) | 组合根、客户端 API、配对、会话 Agent、网关、监控、通知 |
 | 工具 | [src/tools](src/tools) | 行情、交易、文件/命令工具 |
 | 交易 | [src/trader](src/trader) | 交易路由、模拟盘、东方财富实盘、记录落库、验证码 |
@@ -139,7 +139,7 @@ hotwave/
 │   ├── channels/              IM 渠道
 │   ├── capabilities/          长期记忆
 │   ├── common/                路径/环境/锁/OCR
-│   └── dev/                   selftest（legacy）、test-offline
+│   └── dev/                   test-offline（离线自测）
 ├── workspace-templates/       Agent 工作区模板
 ├── skills/auto-trade/         自动交易技能说明
 ├── scripts/dev.mjs            开发启动器（自动选择 Node >= 22）
@@ -257,12 +257,7 @@ hotwave unpair     # 解除配对（换机或设备丢失时使用）
 
 ### 6.3 行情数据源
 
-| 变量 | 默认值 | 说明 |
-|------|--------|------|
-| HOTWAVE_DATA_SOURCE | direct | direct 内置直连；server 兼容旧后端 |
-| TRADE_API_BASE | http://localhost:8000/api | 仅 server 模式使用 |
-
-内置 direct 覆盖：报价、K 线、分时、逐笔、F10、热榜、异动票池、大单、全市场列表/搜索、资讯、交易日历。
+行情**全部内置**，无需任何配置：报价、K 线、分时、逐笔、F10、热榜、异动票池、大单、全市场列表/搜索、资讯、交易日历均由 `src/data/providers/direct` 直连上游（腾讯 / 东方财富 / 同花顺）。
 
 ### 6.4 交易与风控
 
@@ -340,7 +335,7 @@ APP: 扫码 → POST /api/pair/redeem { ticket, deviceName, platform }
 | 配对 | POST /api/pair/ticket、POST /api/pair/redeem、GET /api/pair/status、POST /api/pair/unpair |
 
 成功响应统一为 `{ ok: true, payload }`；错误为 `{ ok: false, error }`。
-例外：`/api/chat/history` 返回顶层 `messages`，`/api/heartbeat-reports/unread` 返回顶层 `unread`，与原 APP 解析保持一致。
+例外：`/api/chat/history` 返回顶层 `messages`，`/api/heartbeat-reports/unread` 返回顶层 `unread`，与 [apps/mobile](https://github.com/corning/hotwave/tree/main/apps/mobile) 客户端解析保持一致。
 
 ### 7.3 桌面端
 
@@ -474,8 +469,7 @@ flutter build apk --debug
 pnpm install
 pnpm build            # tsc
 pnpm dev              # tsx 跑源码
-pnpm test:offline     # 离线自测（不依赖任何后端）
-pnpm test:integration # legacy：需要旧 hotwave_server，已不推荐
+pnpm test:offline     # 离线自测（不依赖任何外部服务）
 ```
 
 `test:offline` 覆盖：

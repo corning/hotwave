@@ -1,7 +1,7 @@
 /**
  * 本地 SQLite 数据库（单用户）
  *
- * 沿用原 hotwave_server 的表结构与字段语义，去掉 user_id / 绑定 / 后台相关表：
+ * 单用户表结构（无 user_id / 绑定 / 后台表）：
  *   trades / execution_logs / heartbeat_reports / monitor_alerts / watchlist / chat_messages
  * 新增：devices（扫码配对设备，同一时刻只允许一个手机）、settings（键值）
  *

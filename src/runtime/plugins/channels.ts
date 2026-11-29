@@ -44,14 +44,4 @@ export function createNotifierPlugin() {
   };
 }
 
-/** hotwave_server 桥接插件：反向长连接（B4 骨架，默认不连，避免与运行中的实例冲突） */
-export function createServerBridgePlugin() {
-  return {
-    name: 'server-bridge',
-    inject: [],
-    async apply(ctx: any, config: any = {}) {
-      const enabled = config.enabled === true;
-      ctx.logger?.info?.('[server-bridge] %s', enabled ? '已停用（单用户独立端不再连后端）' : 'disabled');
-    },
-  };
-}
+

@@ -31,7 +31,7 @@ function setCache<T>(key: string, value: T, ttlMs: number): T {
 }
 
 // A 股交易时段判断（北京时间 UTC+8）：周一至周五 09:30-11:30、13:00-15:00。
-// server_app 进程时区不一定是 Asia/Shanghai，故用 UTC 换算。
+// 进程时区不一定是 Asia/Shanghai，故用 UTC 换算。
 function isAshareTradingTime(): boolean {
   const now = new Date();
   const utcHours = now.getUTCHours();

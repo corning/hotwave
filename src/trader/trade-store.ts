@@ -1,7 +1,7 @@
 /**
  * 交易/执行/心跳记录落库（本地单用户 SQLite）
  *
- * 兼容原 hotwave_server 的函数签名，但不再走 HTTP、不再需要 binding 凭证：
+ * 本地单用户落库：不走 HTTP、不需要绑定凭证。
  * 数据一律写入 ~/.hotwave/data/hotwave.db。
  */
 

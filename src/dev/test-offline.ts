@@ -126,12 +126,12 @@ async function main(): Promise<void> {
 
   await test('内置行情 provider：quote / kline', async () => {
     market.configureMarketDataProvider(direct.createDirectProvider());
-    const q = await market.fetchServerOne('quote', { symbol: '600000' });
+    const q = await market.fetchMarket('quote', { symbol: '600000' });
     assert.equal(q.ok, true, q.error);
     assert.equal(q.data.price, 10.5);
     assert.equal(q.data.name, 'TEST');
 
-    const k = await market.fetchServerOne('kline', { symbol: '600000', days: 5 });
+    const k = await market.fetchMarket('kline', { symbol: '600000', days: 5 });
     assert.equal(k.ok, true, k.error);
     assert.equal(k.data[0].close, 10.5);
   });

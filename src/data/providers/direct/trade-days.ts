@@ -1,8 +1,8 @@
 /**
  * A 股交易日历生成
  *
- * server_app 作为权威源：内嵌法定节假日/调休表，Node 侧生成当年交易日，
- * 供 /api/hotwave/trade-days 端点，hotwave heartbeat 不再依赖本地文件与 Python。
+ * 内嵌法定节假日/调休表，Node 侧生成当年交易日，
+ * 供 provider 的 trade-days 数据路径与心跳使用。
  *
  * 生成规则 = 全年工作日(周一~五) − 法定节假日 + 调休上班日(周末补班)。
  *

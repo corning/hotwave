@@ -1,7 +1,7 @@
 /**
  * APP / 桌面端客户端 API（单用户，设备配对鉴权）
  *
- * 契约沿用原 hotwave_server 的 /api/*，让客户端只需换 host + 用设备密钥：
+ * 客户端契约（/api/*）：设备密钥鉴权 + 统一响应格式。
  *   - 成功：{ ok: true, payload }（chat/history、heartbeat/unread 例外，与 APP 现有解析保持一致）
  *   - 失败：{ ok: false, error }
  */
@@ -10,7 +10,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Runtime } from './plugins.js';
 import { streamChat } from './chat-sse.js';
 import { redeem, status as pairStatus, unpair, createTicket } from './pairing.js';
-import { fetchServerOne, fetchServerOneGet } from '../data/market.js';
+import { fetchMarket, fetchMarketGet } from '../data/market.js';
 import { TradeRouter } from '../trader/router.js';
 import { runtimeState } from './state.js';
 import type { DeviceRow } from '../data/stores.js';
@@ -268,7 +268,7 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
   }
   if (p === '/api/monitor/search-stocks' && method === 'GET') {
     const q = url.searchParams.get('q') || '';
-    const r = await fetchServerOneGet('stocks/search', { q });
+    const r = await fetchMarketGet('stocks/search', { q });
     ok(res, r.ok ? r.data : []);
     return true;
   }
@@ -310,8 +310,8 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
   const stock = stockRoute(p, url);
   if (stock) {
     const r = stock.path === 'stocks/search'
-      ? await fetchServerOneGet(stock.path, stock.query)
-      : await fetchServerOne(stock.path, stock.body);
+      ? await fetchMarketGet(stock.path, stock.query)
+      : await fetchMarket(stock.path, stock.body);
     r.ok ? ok(res, r.data) : fail(res, 502, r.error || '数据获取失败');
     return true;
   }
@@ -438,7 +438,7 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
   }
 
   if (p === '/api/news/eastmoney' && method === 'GET') {
-    const r = await fetchServerOneGet('news', {
+    const r = await fetchMarketGet('news', {
       size: num(url.searchParams.get('size'), 10),
       sortEnd: url.searchParams.get('sortEnd') || '',
     });

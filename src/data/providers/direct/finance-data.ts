@@ -1,8 +1,8 @@
-// 迁移自 hotwave/src/tools/finance.ts 的独有数据源（server_app 原 stock-data/eastmoney-data 未覆盖）：
+// 东方财富 / 同花顺数据源：
 // - 东方财富榜单（5 类：A股热榜/涨幅榜/ETF/港股/美股）
 // - 同花顺热榜（带 stock_type/type/list_type 参数）
 // - 东方财富 F10 原始数据（8 种 reportName）
-// 供 /api/hotwave/* 端点分发，hotwave finance 工具不再直连外部网址。
+// 供 provider 的 hot / f10 数据路径分发。
 
 import { getStockQuote } from './stock-data.js';
 

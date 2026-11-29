@@ -110,7 +110,7 @@ class HttpUtil {
       return response;
     } on DioException catch (e) {
       _formatError(e);
-      // badResponse（4xx/5xx）返回 response，让调用方能提取 hotwave_server 返回的 error 透传给用户；
+      // badResponse（4xx/5xx）返回 response，让调用方能提取运行时返回的 error 透传给用户；
       // 其他网络异常（超时/连接失败/取消）无 response body，返回 null。
       if (e.type == DioExceptionType.badResponse) return e.response;
       return null;
@@ -123,7 +123,7 @@ class HttpUtil {
       return response;
     } on DioException catch (e) {
       _formatError(e);
-      // badResponse（4xx/5xx）返回 response，让调用方能提取 hotwave_server 返回的 error 透传给用户；
+      // badResponse（4xx/5xx）返回 response，让调用方能提取运行时返回的 error 透传给用户；
       // 其他网络异常（超时/连接失败/取消）无 response body，返回 null。
       if (e.type == DioExceptionType.badResponse) return e.response;
       return null;
@@ -137,7 +137,7 @@ class HttpUtil {
       return response;
     } on DioException catch (e) {
       _formatError(e);
-      // badResponse（4xx/5xx）返回 response，让调用方能提取 hotwave_server 返回的 error 透传给用户；
+      // badResponse（4xx/5xx）返回 response，让调用方能提取运行时返回的 error 透传给用户；
       // 其他网络异常（超时/连接失败/取消）无 response body，返回 null。
       if (e.type == DioExceptionType.badResponse) return e.response;
       return null;
@@ -150,7 +150,7 @@ class HttpUtil {
       return response;
     } on DioException catch (e) {
       _formatError(e);
-      // badResponse（4xx/5xx）返回 response，让调用方能提取 hotwave_server 返回的 error 透传给用户；
+      // badResponse（4xx/5xx）返回 response，让调用方能提取运行时返回的 error 透传给用户；
       // 其他网络异常（超时/连接失败/取消）无 response body，返回 null。
       if (e.type == DioExceptionType.badResponse) return e.response;
       return null;
@@ -163,14 +163,14 @@ class HttpUtil {
       return response;
     } on DioException catch (e) {
       _formatError(e);
-      // badResponse（4xx/5xx）返回 response，让调用方能提取 hotwave_server 返回的 error 透传给用户；
+      // badResponse（4xx/5xx）返回 response，让调用方能提取运行时返回的 error 透传给用户；
       // 其他网络异常（超时/连接失败/取消）无 response body，返回 null。
       if (e.type == DioExceptionType.badResponse) return e.response;
       return null;
     }
   }
 
-  /// 提取 hotwave_server 错误响应的 error 文案（统一格式 `{ ok, error }`），供 service 层
+  /// 提取运行时错误响应的 error 文案（统一格式 `{ ok, error }`），供 service 层
   /// throw 时透传具体原因（如「当前非 A 股交易时段...禁止清仓」）；无 error 则回退 fallback。
   static String serverError(Response? response, String fallback) {
     final err = response?.data?['error'];

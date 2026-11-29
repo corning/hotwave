@@ -11,7 +11,7 @@
  * 随网关启动，随 gw.close() 停止；状态经 /monitor/status 的 engine 字段暴露。
  */
 
-import { fetchServerOne } from '../../data/market.js';
+import { fetchMarket } from '../../data/market.js';
 import type { MonitorAlert, MonitorItem } from './protocol.js';
 import { currentTradingSession } from './trading-session.js';
 
@@ -92,7 +92,7 @@ function pickQuote(quotes: Map<string, Quote>, symbol: string): Quote | undefine
 /** 主数据源：内置 provider（direct 直连上游，带 3s 行情缓存） */
 async function quotesFromProvider(symbols: string[]): Promise<Map<string, Quote>> {
   const out = new Map<string, Quote>();
-  const results = await Promise.allSettled(symbols.map((symbol) => fetchServerOne('quote', { symbol })));
+  const results = await Promise.allSettled(symbols.map((symbol) => fetchMarket('quote', { symbol })));
   results.forEach((r, i) => {
     if (r.status !== 'fulfilled' || !r.value.ok || !r.value.data) return;
     const d = r.value.data as any;

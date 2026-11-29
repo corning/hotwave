@@ -45,8 +45,7 @@
     "start": "node scripts/dev.mjs start",
     "channel:start": "tsx src/channels/channel-cli.ts",
     "channels:all": "tsx src/channels/start-all.ts",
-    "test:offline": "tsx src/dev/test-offline.ts",
-    "test:integration": "tsx src/dev/selftest.ts"
+    "test:offline": "tsx src/dev/test-offline.ts"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "^4.1.0",

@@ -29,8 +29,8 @@ class ChatService {
   ///
   /// 实现说明：OHOS（flutter_ohos 3.22.1）上 Dio 的 IOHttpClientAdapter（基于
   /// dart:io HttpClient，io_adapter.dart:198 responseStream.cast() 包装成
-  /// ResponseBody）在 ResponseType.stream 模式下 onData 永不触发，hotwave_server
-  /// SSE 正常但 Dio 收不到 chunk。此处直接用 dart:io HttpClient 请求 SSE
+  /// ResponseBody）在 ResponseType.stream 模式下 onData 永不触发，运行时 SSE
+  /// 正常但 Dio 收不到 chunk。此处直接用 dart:io HttpClient 请求 SSE
   /// （dart:io HttpClient 在 OHOS 上 stream 正常），绕过 Dio 包装层。
   /// 普通同步请求（sendMessage/getChatHistory）仍用 Dio（GET 正常）。
   static Future<void Function()> streamChat({

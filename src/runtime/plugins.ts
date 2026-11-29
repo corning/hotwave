@@ -19,7 +19,7 @@ import { createNotifierPlugin } from './plugins/channels.js';
 import { createChannelRuntimePlugin } from './plugins/channels-runtime.js';
 import { createDshCompatPlugin } from './plugins/dsh-compat.js';
 
-import { ensureMarketDataProvider, fetchServerOne } from '../data/market.js';
+import { ensureMarketDataProvider, fetchMarket } from '../data/market.js';
 import { openDatabase, closeDatabase, backupDatabase } from '../data/db.js';
 import { TradeStore, HeartbeatStore, MonitorAlertStore, WatchlistStore, ChatStore, DeviceStore, SettingsStore } from '../data/stores.js';
 import { MemoryManager } from '../capabilities/memory.js';
@@ -71,7 +71,7 @@ export async function buildRuntime(opts: { workspaceDir: string }): Promise<Runt
   ctx.provide('settingsStore', data.settingsStore);
   ctx.provide('database', { backup: backupDatabase, close: closeDatabase });
 
-  for (const p of createServicePlugins({ fetchServerOne, MemoryManager, workspaceDir: opts.workspaceDir })) {
+  for (const p of createServicePlugins({ fetchMarket, MemoryManager, workspaceDir: opts.workspaceDir })) {
     await ctx.plugin(p);
   }
 

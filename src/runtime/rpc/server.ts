@@ -248,7 +248,6 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
   };
 
   // 内置监控引擎：清单/告警直接走 MonitorManager，行情走内置 direct provider。
-  // 已移除 hotwave_server 反向长连接（单用户独立端不再需要）。
   const engineClient = { id: "monitor-engine", socket: null as unknown as GwClient["socket"], authed: true };
   const monitorEngine = startMonitorEngine({
     enabled: opts.monitor?.enabled ?? false,

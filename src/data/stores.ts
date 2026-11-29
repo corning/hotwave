@@ -1,7 +1,7 @@
 /**
  * 单用户数据仓库（全部落 ~/.hotwave/data/hotwave.db）
  *
- * 与旧 hotwave_server 的字段语义保持一致，去掉 user_id：
+ * 单用户表结构（无 user_id）：
  * trades / execution_logs / heartbeat_reports / monitor_alerts / watchlist / chat_messages / devices
  */
 

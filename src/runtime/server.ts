@@ -88,8 +88,8 @@ async function main() {
   console.log('[runtime] home=' + hotwavePaths().home + ' workspace=' + WORKSPACE);
 
   // 单实例守卫：同一 HOTWAVE_HOME 只允许一个运行时。
-  // 多开会共用同一 binding 反连 hotwave_server（每个 binding 只留最新连接），互相 4002 顶掉、
-  // 审批/告警/交易回执在两边乱跳；这里直接拒绝启动，而不是"带病运行"。
+  // 多开会共享同一数据目录与交易账户，导致审批/告警/交易回执互相覆盖；
+  // 这里直接拒绝启动，而不是"带病运行"。
   // 接管旧实例：只认命令行 --take-over（不再从 .env / 环境变量读开关）
   const TAKE_OVER = process.argv.includes('--take-over');
   try {

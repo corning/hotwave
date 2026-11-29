@@ -1,15 +1,15 @@
 /**
  * 全市场股票+ETF 列表拉取与缓存
  *
- * server_app 作为权威源：拉取全市场 A 股（沪深 + 北交所）与 ETF 列表，
- * 供 /api/hotwave/stocks 与 /api/hotwave/stocks/search 端点，hotwave 名称搜索 /
+ * 拉取全市场 A 股（沪深 + 北交所）与 ETF 列表，
+ * 供 provider 的 stocks / stocks/search 数据路径与股票名称解析使用。
  *
  * 数据覆盖（东财全市场列表接口，分组分页拉取）：
  * - 沪深 A 股：m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23（~5549 只）
  * - 北交所：  m:0+t:81+s:2048（~347 只）
  * - ETF：     b:MK0021,b:MK0022,b:MK0023,b:MK0024（~1569 只）
  *
- * 缓存策略：进程内存 + 落盘 server_app/persistent/all_stocks.json（重启免重拉）；
+ * 缓存策略：进程内存 + 落盘 ~/.hotwave/data/all_stocks.json（重启免重拉）；
  * 每日北京时间 08:30 后自动刷新一次（跨日触发）。
  */
 

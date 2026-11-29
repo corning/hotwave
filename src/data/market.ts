@@ -1,10 +1,8 @@
 /**
  * 行情数据入口（provider 注册表）
  *
- * 设计：所有数据消费方只依赖 fetchServerOne / fetchServerOneGet，
- * 具体来源由 provider 决定（direct 内置直连；server 兼容旧 hotwave_server）。
- *
- * 决策 A：hotwave 是唯一数据源，默认 direct；不再依赖后端服务。
+ * 所有数据消费方只依赖 fetchMarket / fetchMarketGet，具体来源由 provider 决定。
+ * 当前只有内置 direct（腾讯/东财/同花顺直连），不依赖任何后端服务。
  */
 
 export type MarketResult = { ok: boolean; data?: any; error?: string };
@@ -23,15 +21,9 @@ export function configureMarketDataProvider(p: MarketDataProvider): MarketDataPr
   return p;
 }
 
-/** 按环境变量选择 provider；未配置时使用内置 direct */
+/** 初始化内置 provider（幂等） */
 export async function ensureMarketDataProvider(): Promise<MarketDataProvider> {
   if (current) return current;
-  const mode = (process.env.HOTWAVE_DATA_SOURCE || 'direct').toLowerCase();
-  if (mode === 'server') {
-    const { createServerProvider } = await import('./providers/server.js');
-    current = createServerProvider();
-    return current;
-  }
   const { createDirectProvider } = await import('./providers/direct.js');
   current = createDirectProvider();
   return current;
@@ -42,13 +34,13 @@ export function marketDataProvider(): MarketDataProvider {
   return current;
 }
 
-/** 兼容旧调用签名：POST /api/hotwave/{path} */
-export async function fetchServerOne(path: string, body: Record<string, unknown> = {}): Promise<MarketResult> {
+/** 行情数据：POST 语义的 path → body */
+export async function fetchMarket(path: string, body: Record<string, unknown> = {}): Promise<MarketResult> {
   return marketDataProvider().fetch(path, body);
 }
 
-/** 兼容旧调用签名：GET /api/hotwave/{path}?query */
-export async function fetchServerOneGet(
+/** 行情数据：GET 语义的 path → query */
+export async function fetchMarketGet(
   path: string,
   query: Record<string, string | number> = {},
 ): Promise<MarketResult> {

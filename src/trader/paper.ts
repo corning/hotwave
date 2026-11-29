@@ -10,7 +10,7 @@
 
 import { Balance, Position, Entrust, Deal, PerTrade } from './model.js';
 import type { ITrader, TradeResult } from './it.js';
-import { fetchServerOne } from '../data/market.js';
+import { fetchMarket } from '../data/market.js';
 
 interface PaperPosition {
   stockCode: string;
@@ -147,11 +147,11 @@ export class PaperTrader implements ITrader {
     return false;
   }
 
-  /** 取实时最新价（hotwave_server 行情端点 /api/hotwave/quote，缓存 + 编码已处理） */
+  /** 取实时最新价（内置 provider 的 quote，缓存 + 编码已处理） */
   async getQuotePrice(stockCode: string): Promise<number> {
     try {
       const code = this.normalizeCode(stockCode);
-      const { ok, data } = await fetchServerOne('quote', { symbol: code });
+      const { ok, data } = await fetchMarket('quote', { symbol: code });
       if (!ok) return 0;
       const price = Number(data?.price);
       return Number.isFinite(price) && price > 0 ? price : 0;
@@ -164,8 +164,8 @@ export class PaperTrader implements ITrader {
   async fetchName(stockCode: string): Promise<string> {
     try {
       const code = this.normalizeCode(stockCode);
-      const { ok, data } = await fetchServerOne('quote', { symbol: code });
-      // hotwave_server 已按正确编码解码名称，避免中文股票名乱码落库
+      const { ok, data } = await fetchMarket('quote', { symbol: code });
+      // provider 已按正确编码解码名称，避免中文股票名乱码落库
       return ok && data?.name ? String(data.name) : stockCode;
     } catch {
       return stockCode;

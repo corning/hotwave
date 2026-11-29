@@ -1,7 +1,7 @@
 /**
  * 金融数据工具集
  *
- * 数据统一由 hotwave_server 提供（独立数据端点 /api/hotwave/*），hotwave 不直连外部。
+ * 数据统一由内置 provider 提供（见 src/data/market.ts），运行时直连上游。
  * - finance_10jqka_hot: A股/ETF 热股风格排名
  * - finance_eastmoney_hot: 热门股排名（A股热榜/涨幅榜/ETF/港股/美股）
  * - finance_f10_data: 个股 F10 基本面数据（基础信息/指标/板块/风险等）
@@ -11,7 +11,7 @@
  */
 
 import type { Tool } from "./types.js";
-import { fetchServerOne } from "../data/market.js";
+import { fetchMarket } from "../data/market.js";
 
 // ============== A股/ETF 热股风格排名 ==============
 
@@ -34,7 +34,7 @@ export const finance10jqkaHotTool: Tool<{
   },
   async execute(input, _ctx) {
     const limit = Math.min(Math.max(Number(input.limit ?? 20), 1), 50);
-    const { ok, data, error } = await fetchServerOne("hot", {
+    const { ok, data, error } = await fetchMarket("hot", {
       stock_type: input.stock_type,
       period: input.type,
       list_type: input.list_type,
@@ -70,7 +70,7 @@ export const financeEastmoneyHotTool: Tool<{
   async execute(input, _ctx) {
     const type = input.type ?? "hot";
     const limit = Math.min(Math.max(Number(input.limit ?? 20), 1), 50);
-    const { ok, data, error } = await fetchServerOne("hot", { type, limit });
+    const { ok, data, error } = await fetchMarket("hot", { type, limit });
     if (!ok) return `请求失败: ${error}`;
     const items = Array.isArray(data) ? data : [];
     return JSON.stringify({ type, count: items.length, items });
@@ -100,7 +100,7 @@ export const financeF10DataTool: Tool<{
     required: ["type", "code"],
   },
   async execute(input, _ctx) {
-    const { ok, data, error } = await fetchServerOne("f10", { type: input.type, symbol: input.code });
+    const { ok, data, error } = await fetchMarket("f10", { type: input.type, symbol: input.code });
     if (!ok) return `请求失败: ${error}`;
     return JSON.stringify(data, null, 2);
   },
@@ -130,7 +130,7 @@ export const financeIndexDataTool: Tool<{
       .filter(Boolean);
     if (codes.length === 0) return "未获取到指数数据";
 
-    const settled = await Promise.allSettled(codes.map((c) => fetchServerOne("quote", { symbol: c })));
+    const settled = await Promise.allSettled(codes.map((c) => fetchMarket("quote", { symbol: c })));
     const result: Record<string, unknown> = {};
     codes.forEach((c, i) => {
       const r = settled[i];
@@ -172,7 +172,7 @@ export const financePankouDataTool: Tool<{
     required: ["code"],
   },
   async execute(input, _ctx) {
-    const { ok, data, error } = await fetchServerOne("quote", { symbol: input.code });
+    const { ok, data, error } = await fetchMarket("quote", { symbol: input.code });
     if (!ok) return `请求失败: ${error}`;
     if (!data) return "未获取到盘口数据";
 
@@ -208,7 +208,7 @@ export const financePankouDataTool: Tool<{
 
 /**
  * 沪深主板异动票池 — 涨幅区间 + 市值筛选。
- * 数据由 hotwave_server 提供（/api/hotwave/market），hotwave 不直连外部。
+ * 数据由内置 provider 的 market 路径提供。
  */
 export const financeMarketAnomalyTool: Tool<{
   riseMin?: number;
@@ -229,7 +229,7 @@ export const financeMarketAnomalyTool: Tool<{
   },
   async execute(input, _ctx) {
     const limit = Math.min(Math.max(Number(input.limit ?? 20), 1), 50);
-    const { ok, data, error } = await fetchServerOne("market", {
+    const { ok, data, error } = await fetchMarket("market", {
       mode: "pool",
       riseMin: input.riseMin,
       riseMax: input.riseMax,
@@ -244,7 +244,7 @@ export const financeMarketAnomalyTool: Tool<{
 
 /**
  * 沪深主板大单突增 — 票池内股票成交额较上一轮基准增量达阈值的异动提醒。
- * hotwave_server 内存缓存上一轮成交额作为基准，首次调用为建立基准（baseline=true，无告警）。
+ * 内置 provider 缓存上一轮成交额作为基准，首次调用为建立基准（baseline=true，无告警）。
  */
 export const financeBigOrderTool: Tool<{
   bigOrderMin?: number;
@@ -261,7 +261,7 @@ export const financeBigOrderTool: Tool<{
   },
   async execute(input, _ctx) {
     const limit = Math.min(Math.max(Number(input.limit ?? 20), 1), 50);
-    const { ok, data, error } = await fetchServerOne("market", {
+    const { ok, data, error } = await fetchMarket("market", {
       mode: "bigorder",
       bigOrderMin: input.bigOrderMin,
       limit,
@@ -280,7 +280,7 @@ export const financeBigOrderTool: Tool<{
 /**
  * 市场综合分析 — 针对指定标的进行全面分析
  *
- * 调 hotwave_server 行情数据，返回综合市场评估结果。
+ * 调内置行情数据，返回综合市场评估结果。
  * 用于 Agent 在收到监控告警后的自主分析。
  */
 export const financeMarketAnalysisTool: Tool<{
@@ -311,7 +311,7 @@ export const financeMarketAnalysisTool: Tool<{
 
     if (type === "index" || (type === "stock" && (symbol.startsWith("sh000") || symbol.startsWith("sz399")))) {
       // 指数分析
-      const { ok, data } = await fetchServerOne("quote", { symbol });
+      const { ok, data } = await fetchMarket("quote", { symbol });
       if (ok && data) {
         result.price = data.price ?? 0;
         result.change = data.change ?? 0;
@@ -324,7 +324,7 @@ export const financeMarketAnalysisTool: Tool<{
       }
     } else if (type === "stock" && symbol) {
       // 个股分析 — 盘口 + 基本面（deep 时附市值/PE/换手）
-      const { ok, data } = await fetchServerOne("quote", { symbol });
+      const { ok, data } = await fetchMarket("quote", { symbol });
       if (ok && data) {
         result.name = data.name;
         result.price = data.price ?? 0;
@@ -442,9 +442,9 @@ export const financeKlineTool: Tool<{ stock_code: string; days?: number }> = {
   },
   async execute(input, _ctx) {
     const days = input.days ?? 60;
-    // K线原始数据由 hotwave_server 提供（同源前复权），返回 {time,open,close,high,low,volume,amount}；
+    // K线原始数据由内置 provider 提供（同源前复权），返回 {time,open,close,high,low,volume,amount}；
     // 技术指标在本地计算。
-    const { ok, data, error } = await fetchServerOne("kline", { symbol: input.stock_code, days });
+    const { ok, data, error } = await fetchMarket("kline", { symbol: input.stock_code, days });
     if (!ok) return `请求失败: ${error}`;
     const rows = Array.isArray(data) ? data : [];
     if (rows.length === 0) return `无 K线数据: ${input.stock_code}`;

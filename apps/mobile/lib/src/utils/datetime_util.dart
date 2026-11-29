@@ -1,6 +1,6 @@
 /// 服务端时间解析工具。
 ///
-/// hotwave_server 的 SQLite 表（trades / execution_logs / ...）created_at 列默认
+/// 本地 SQLite 表（trades / execution_logs / ...）created_at 列默认
 /// `datetime('now')`，存的是 **UTC** 无时区后缀字符串（如 "2026-07-02 01:46:29"）。
 /// Dart `DateTime.parse` 对无时区后缀的字符串按 **local** 解析，会偏早 8 小时
 /// （北京时区下显示比实际早 8 小时）。统一用本工具解析：当 UTC 解析再转本地时区。
