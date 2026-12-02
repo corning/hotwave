@@ -49,12 +49,6 @@ export interface ToolContext {
   memory?: MemoryManager;
   /** 记忆检索回调（用于统计或可视化） */
   onMemorySearch?: (results: MemorySearchResult[]) => void;
-  /** 子代理触发器（最小版） */
-  spawnSubagent?: (params: {
-    task: string;
-    label?: string;
-    cleanup?: "keep" | "delete";
-  }) => Promise<{ runId: string; sessionKey: string }>;
   /** 中止信号: 支持取消长时间运行的操作 */
   abortSignal?: AbortSignal;
 }
@@ -67,7 +61,6 @@ export interface ToolContext {
  * 泛型 TInput 用于类型安全的参数定义
  * 实际使用时会被擦除，但开发时有类型提示
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface Tool<TInput = any> {
   /** 工具名称: LLM 用这个名字来调用工具 */
   name: string;

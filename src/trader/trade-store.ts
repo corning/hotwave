@@ -57,6 +57,14 @@ export async function recordTrade(t: TradeRecordInput): Promise<RecordResult> {
   return trades.recordTrade(t);
 }
 
+/** 成交记录 + 执行日志原子写入（杜绝"成交已发生但日志/记录缺失"） */
+export async function recordTradeWithLog(
+  t: TradeRecordInput,
+  log: ExecutionLogInput,
+): Promise<RecordResult> {
+  return trades.recordTradeWithLog(t, log);
+}
+
 export async function recordExecutionLog(input: ExecutionLogInput): Promise<{ ok: boolean; row?: ExecutionLogRow; error?: string }> {
   return trades.recordExecutionLog(input);
 }
@@ -74,6 +82,22 @@ export async function fetchTrades(mode: 'paper' | 'live'): Promise<TradeRecordRo
     page += 1;
   }
   return rows.sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+}
+
+/** 实盘 pending 委托（对账用） */
+export async function pendingLiveTrades(limit = 200): Promise<TradeRecordRow[]> {
+  return trades.listPendingLiveTrades(limit);
+}
+
+export async function updateTradeByEntrustNo(
+  entrustNo: string,
+  patch: { status: 'pending' | 'filled' | 'cancelled' | 'rejected'; price?: number; amount?: number; pnl?: number; note?: string },
+): Promise<boolean> {
+  return trades.updateTradeByEntrustNo(entrustNo, patch);
+}
+
+export function countLiveOrdersBetween(startUtc: string, endUtc: string): number {
+  return trades.countLiveOrdersBetween(startUtc, endUtc);
 }
 
 /**

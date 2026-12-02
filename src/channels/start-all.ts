@@ -7,7 +7,7 @@
  *
  * 用法:
  *   tsx src/channels/start-all.ts
- *   tsx src/channels/start-all.ts --gateway-url ws://localhost:18789 --gateway-token xxx
+ *   tsx src/channels/start-all.ts --gateway-url ws://127.0.0.1:8791/ws --gateway-token xxx
  */
 
 import fs from "node:fs";
@@ -46,8 +46,8 @@ function flag(args: string[], name: string): string | undefined {
 
 const cliArgs = process.argv.slice(2);
 const sharedOpts = {
-  gatewayUrl: flag(cliArgs, "--gateway-url") ?? process.env.HOTWAVE_GW_URL ?? "ws://localhost:18789",
-  gatewayToken: flag(cliArgs, "--gateway-token") ?? process.env.HOTWAVE_GW_TOKEN,
+  gatewayUrl: flag(cliArgs, "--gateway-url") ?? `ws://127.0.0.1:${process.env.AGENT_RUNTIME_PORT || 8791}/ws`,
+  gatewayToken: flag(cliArgs, "--gateway-token") ?? process.env.HOTWAVE_GW_TOKEN ?? process.env.AGENT_RUNTIME_TOKEN,
 };
 
 // ============== Channel 启动器 ==============

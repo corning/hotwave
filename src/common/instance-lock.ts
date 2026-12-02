@@ -24,7 +24,6 @@ export type LockInfo = {
   startedAt: string;
   host: string;
   port: number;
-  gwPort: number;
   workspace: string;
   home: string;
   bindingId?: string;
@@ -150,7 +149,7 @@ export async function acquireRuntimeLock(
       if (!takeOver) {
         throw new Error(
           '[runtime] 已有 hotwave 实例在运行（' + label + '）：\n' +
-            '  pid=' + existing.pid + '  http=' + existing.host + ':' + existing.port + '  gateway=' + existing.gwPort + '\n' +
+            '  pid=' + existing.pid + '  http=' + existing.host + ':' + existing.port + '\n' +
             '  workspace=' + existing.workspace + '\n' +
             '  startedAt=' + existing.startedAt + '\n' +
             '同一时间只允许一个实例。先停掉它：\n' + stopCommands(existing.pid, launchdOwns(existing.pid)) + '\n' +

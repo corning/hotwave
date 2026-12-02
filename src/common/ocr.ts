@@ -85,7 +85,6 @@ function runWorker(payload: Record<string, unknown>, opts: WorkerCall = {}): Pro
 
   return new Promise((resolve, reject) => {
     let settled = false;
-    let timer: NodeJS.Timeout;
     const finish = (err: Error | null, val?: any) => {
       if (settled) return;
       settled = true;
@@ -104,7 +103,7 @@ function runWorker(payload: Record<string, unknown>, opts: WorkerCall = {}): Pro
     child.stdout?.on('data', (b: Buffer) => { stdout = cap(stdout + b.toString('utf8')); });
     child.stderr?.on('data', (b: Buffer) => { stderr = cap(stderr + b.toString('utf8')); });
 
-    timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       try { child.kill('SIGKILL'); } catch { /* ignore */ }
       finish(new Error('OCR 进程超时（' + timeoutMs + 'ms），可能是首次加载 ddddocr 模型较慢'));
     }, timeoutMs);

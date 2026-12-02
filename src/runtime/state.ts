@@ -1,25 +1,15 @@
 /**
- * 运行时控制面状态（替代旧网关的 agent.state / chat.abort / approval.*）
+ * 运行时控制面状态（替代旧网关的 agent.state / chat.abort）
  *
  * 双通道（lane）设计：
  *   - chat 通道：用户对话（HTTP /chat/send）。/chat/abort 只作用于它。
- *   - heartbeat 通道：定时心跳/决策。与 chat **并行**运行、互不 abort，
- *     这样盘中聊天时定时巡检不会被丢掉（"量化拼的是时间速度"）。
+ *   - heartbeat 通道：定时心跳/决策。与 chat **并行**运行、互不 abort。
  *
- * 代价与约束：两条通道会并发两个 LLM 调用，因此**下单必须串行**
- * （见 runtime/plugins/trade-tools.ts 的 trade 互斥锁），避免重复/冲突委托。
- *
- * 审批默认 always-auto，approvals 列表通常为空；保留接口以兼容手机端页面。
+ * 审批已删除：量化交易时间敏感，风险通过 TRADE_MODE / LIVE_TRADE_ENABLED / 风控参数
+ * 在启动前前置知悉；运行时不再产生"等待人工确认"的阻塞。
  */
 
 export type RuntimeStatus = 'idle' | 'running';
-
-export type ApprovalItem = {
-  id: string;
-  tool: string;
-  args?: unknown;
-  createdAt: number;
-};
 
 class RuntimeState {
   // ============== chat 通道 ==============
@@ -28,7 +18,6 @@ class RuntimeState {
   lastError: string | null = null;
   lastRunMs: number | null = null;
   controller: AbortController | null = null;
-  approvals: ApprovalItem[] = [];
 
   // ============== heartbeat 通道（独立 lane） ==============
   hbStatus: RuntimeStatus = 'idle';
@@ -50,7 +39,9 @@ class RuntimeState {
     return this.controller;
   }
 
-  end(err?: string): void {
+  end(controller?: AbortController, err?: string): void {
+    // 旧 run 的收尾晚于新 run 时，不能把新 run 的状态/控制器清掉
+    if (controller && this.controller !== controller) return;
     this.status = 'idle';
     if (this.startedAt) this.lastRunMs = Date.now() - this.startedAt;
     this.startedAt = null;
@@ -77,7 +68,8 @@ class RuntimeState {
     return this.hbController;
   }
 
-  endHeartbeat(err?: string): void {
+  endHeartbeat(controller?: AbortController, err?: string): void {
+    if (controller && this.hbController !== controller) return;
     this.hbStatus = 'idle';
     if (this.hbStartedAt) this.hbLastRunMs = Date.now() - this.hbStartedAt;
     this.hbStartedAt = null;
@@ -108,7 +100,6 @@ class RuntimeState {
       startedAt: this.startedAt,
       lastRunMs: this.lastRunMs,
       lastError: this.lastError,
-      pendingApprovals: this.approvals.length,
       ...extra,
     };
   }

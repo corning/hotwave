@@ -1,43 +1,28 @@
 /**
  * trade-tools 插件（自研 kernel）
  *
- * 双层保护：
- *  1. dry-run 护栏：TRADE_DRY_RUN=true 时写类工具只预演、不触达 TradeRouter（默认 false=直接执行）
- *  2. 审批策略：ApprovalPolicy 决定（默认 always-auto 含实盘；guarded 需人工）
+ * 写类工具统一经 TradeRouter 的写锁与风控闸；不再有人工审批分支
+ * （量化交易时间敏感，风险在启动前通过 TRADE_MODE / 风控参数前置知悉）。
  */
 
 import type { LegacyTool } from './adapt-legacy.js';
 import { createLegacyAdapter } from './adapt-legacy.js';
+import { envBool } from '../../common/config.js';
 
 const TIMEOUTS: Record<string, number> = {
-  trader_buy: 30_000, trader_sell: 30_000, trader_cancel: 20_000, trader_login: 60_000,
+  trader_buy: 45_000, trader_sell: 45_000, trader_cancel: 30_000, trader_login: 60_000,
 };
 const DEFAULT_TIMEOUT = 15_000;
 const WRITE_TOOLS = new Set(['trader_buy', 'trader_sell', 'trader_cancel', 'trader_login']);
 
-/**
- * 下单串行锁（关键安全边界）
- *
- * 心跳与对话是两条**并行** lane（心跳不再因为用户聊天而让路）。两者都可能调到
- * trader_buy / trader_sell / trader_cancel，若并发执行会出现"同一信号下两次委托"
- * 或"撤单与下单交错"。写类工具统一在本锁内串行执行；读类工具不受影响。
- */
-let tradeChain: Promise<unknown> = Promise.resolve();
-
-function runLocked<T>(fn: () => Promise<T>): Promise<T> {
-  const prev = tradeChain.catch(() => undefined);
-  let release!: () => void;
-  tradeChain = new Promise<void>((resolve) => { release = resolve; });
-  return prev.then(() => fn()).finally(() => release()) as Promise<T>;
-}
-
+/** 下单串行锁由 TradeRouter 统一持有（覆盖工具、HTTP 清仓、WS 清仓三条入口）。 */
 export function createTradePlugin(tools: LegacyTool[], out?: any[]) {
   const adapt = createLegacyAdapter();
-  const dryRun = process.env.TRADE_DRY_RUN === 'true'; // 生产默认 false：直接执行；测试置 true 保护账户
+  const dryRun = envBool('TRADE_DRY_RUN', false); // 生产默认 false：直接执行；测试置 true 保护账户
 
   return {
     name: 'trade-tools',
-    inject: ['tools', 'approvalPolicy'],
+    inject: ['tools'],
     async apply(ctx: any) {
       const registry = ctx.get('tools');
       for (const tool of tools) {
@@ -46,17 +31,6 @@ export function createTradePlugin(tools: LegacyTool[], out?: any[]) {
         def.execute = async (args: any, exec: any) => {
           if (WRITE_TOOLS.has(tool.name) && dryRun) {
             return { text: '[dry-run] ' + tool.name + ' 未真实执行（TRADE_DRY_RUN=true）。参数：' + JSON.stringify(args), dryRun: true };
-          }
-          if (ctx.get('approvalPolicy').decide(tool.name) === 'ask') {
-            return { text: '需要人工审批：' + tool.name, pendingApproval: true };
-          }
-          if (WRITE_TOOLS.has(tool.name)) {
-            const t0 = Date.now();
-            return runLocked(async () => {
-              const waited = Date.now() - t0;
-              if (waited > 30) console.log('[trade-lock] ' + tool.name + ' 等待 ' + waited + 'ms（另一 lane 正在下单）');
-              return original(args, exec);
-            });
           }
           return original(args, exec);
         };

@@ -89,7 +89,7 @@ export class DingtalkChannel implements Channel {
       ? notifyTargets.split(",").map(s => s.trim()).filter(Boolean)
       : [];
 
-    const gwUrl = (config.gatewayUrl as string) ?? "ws://localhost:18789";
+    const gwUrl = (config.gatewayUrl as string) ?? "ws://127.0.0.1:8791/ws";
     const gwToken = config.gatewayToken as string | undefined;
 
     // 1. 连接 Gateway

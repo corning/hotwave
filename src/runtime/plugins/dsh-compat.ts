@@ -5,7 +5,7 @@
  *   [{"package":"@deepseek-ai/dsh-tool-xxx","config":{...}}]
  *   （先在该目录 pnpm add 你要用的插件包）
  *
- * 工具名默认加前缀 "dsh_" 以免与 hotwave 自有工具冲突（可用 DSH_TOOL_PREFIX 覆盖，置空则不加）。
+ * 工具名固定加前缀 "dsh_" 以免与 hotwave 自有工具冲突。
  */
 // 动态导入：兼容层常驻启用，但 DSH 包缺失时降级为告警，不阻塞主链路
 type DshPluginSpec = { package: string; config?: any };
@@ -63,7 +63,7 @@ export function createDshCompatPlugin() {
           (host.failed.length ? '，失败: ' + host.failed.map((f: any) => f.pkg + '(' + f.reason + ')').join('; ') : ''),
       );
 
-      const prefix = process.env.DSH_TOOL_PREFIX ?? 'dsh_';
+      const prefix = 'dsh_';
       const result = mirrorDshTools(ctx.get('tools'), host.definitions(), { prefix });
       console.log(
         '[dsh-compat] 镜像工具 ' + result.registered.length + ' 个: ' + result.registered.join(',') +

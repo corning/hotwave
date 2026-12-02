@@ -23,6 +23,8 @@ export interface TradeResult {
   stockName?: string;
   /** 卖出盈亏（模拟盘卖出时按成本价计算；买入为 0） */
   pnl?: number;
+  /** 拒单原因（模拟盘资金/T+1/行情不可用等） */
+  reason?: string;
 }
 
 export interface ITrader {

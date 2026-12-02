@@ -6,7 +6,7 @@
  * 导致 npm run dev 直接命中旧版本（本项目依赖 ESM 与原生模块，要求 >= 22）。
  *
  * 用法：
- *   node scripts/dev.mjs             # 启动 Agent 运行时（src/runtime/server.ts，内嵌 :18789 网关）
+ *   node scripts/dev.mjs             # 启动 Agent 运行时（src/runtime/server.ts，内置 :8791 网关）
  *   node scripts/dev.mjs start       # 同上，跑 dist 构建产物（launchd 用）
  *   node scripts/dev.mjs --take-over # 已有实例在跑时：先停掉它（launchd 托管的先 bootout）再启动
  *

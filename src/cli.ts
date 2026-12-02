@@ -30,6 +30,7 @@ import { ensureOcrRuntime, ocrInfo, ocrSelftest, resolvePython } from './common/
 import { currentRuntimeLock } from './common/instance-lock.js';
 import { openDatabase, backupDatabase, databaseFile } from './data/db.js';
 import { DeviceStore } from './data/stores.js';
+import { envInt, envString } from './common/config.js';
 
 const require = createRequire(import.meta.url);
 
@@ -95,7 +96,7 @@ async function cmdDoctor(): Promise<void> {
   console.log('[paths]');
   printPaths();
   console.log('[ports]');
-  for (const port of [8791, 18789]) {
+  for (const port of [8791]) {
     const ok = await portFree(port);
     console.log('  ' + port + '  ' + (ok ? '✓ 空闲' : '✗ 已被占用（启动会失败，需先停旧实例）'));
   }
@@ -104,7 +105,7 @@ async function cmdDoctor(): Promise<void> {
   console.log('[instance]');
   const lock = currentRuntimeLock();
   if (lock.alive && lock.info) {
-    console.log('  ✓ 运行中  pid=' + lock.info.pid + '  http=:' + lock.info.port + '  gateway=:' + lock.info.gwPort);
+    console.log('  ✓ 运行中  pid=' + lock.info.pid + '  http=:' + lock.info.port + '  ws=/ws');
     console.log('           workspace ' + lock.info.workspace);
   } else if (lock.info) {
     console.log('  · 未运行（残留锁 pid=' + lock.info.pid + ' 已退出，下次启动会自动接管）');
@@ -125,9 +126,9 @@ async function cmdDoctor(): Promise<void> {
   }
   console.log('[env]');
   console.log('  ' + envFile + '  ' + (envExists ? '✓' : '✗ 缺失，运行 hotwave init'));
-  const hasKey = Boolean(process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
+  const hasKey = Boolean(envString('ANTHROPIC_API_KEY') || envString('OPENAI_API_KEY'));
   console.log('  API Key  ' + (hasKey ? '✓' : '✗ 未设置（ANTHROPIC_API_KEY 或 OPENAI_API_KEY）'));
-  console.log('  model    ' + (process.env.HOTWAVE_MODEL || '(未设置)'));
+  console.log('  model    ' + (envString('HOTWAVE_MODEL') || '(未设置)'));
   console.log('[ocr]');
   console.log('  模式      进程内 python worker（无端口、无常驻服务）');
   const py = resolvePython();
@@ -154,8 +155,8 @@ async function cmdStart(): Promise<void> {
 
 async function cmdPair(argv: string[]): Promise<void> {
   const noQr = argv.includes('--no-qr');
-  const port = process.env.AGENT_RUNTIME_PORT || '8791';
-  const token = process.env.AGENT_RUNTIME_TOKEN || process.env.HOTWAVE_GW_TOKEN || '';
+  const port = envInt('AGENT_RUNTIME_PORT', 8791, { min: 1, max: 65535 });
+  const token = envString('HOTWAVE_GW_TOKEN') || envString('AGENT_RUNTIME_TOKEN');
   let pairUrl = '';
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/pair/ticket`, {

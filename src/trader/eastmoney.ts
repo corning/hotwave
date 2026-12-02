@@ -8,6 +8,8 @@ import { WebTrader } from './webtrader.js';
 import { Balance, Position, Entrust, Deal } from './model.js';
 import { TradeError, NotLoginError } from './exceptions.js';
 import { eastMoneyConfig, EastMoneyConfig } from './config.js';
+import { beijingDateStr } from '../common/market-time.js';
+import { pureStockCode } from '../data/providers/direct/stock-symbol.js';
 import type { CaptchaRecognizerObject } from './captcha/types.js';
 import { CaptchaRecognizer } from './captcha/captcha-recognizer.js';
 import * as crypto from 'crypto';
@@ -86,8 +88,15 @@ interface StockInfo {
 }
 
 interface StockCacheInfo {
-    [key: string]: StockInfo
+    [key: string]: {
+        info: StockInfo;
+        /** 北京日期 + 时间戳：跨日/新 ST 必须重新取涨跌停价 */
+        date: string;
+        cachedAt: number;
+    }
 }
+
+const STOCK_INFO_TTL_MS = 10 * 60 * 1000;
 
 /**
  * RSA加密密码
@@ -145,7 +154,9 @@ export class EastMoneyTrader extends WebTrader {
         this.client = wrapper(axios.create({
             jar,
             headers: HEADERS,
-            withCredentials: true  // 关键：发送 cookies
+            withCredentials: true,  // 关键：发送 cookies
+            // 实盘下单超时：内部常量，不暴露为用户配置（放宽会放大已报单未确认风险）
+            timeout: 12_000,
         }));
         this.session = jar;
 
@@ -248,7 +259,8 @@ export class EastMoneyTrader extends WebTrader {
         };
 
         try {
-            fs.writeFileSync(this.sessionFile, JSON.stringify(sessionData, null, 2));
+            fs.writeFileSync(this.sessionFile, JSON.stringify(sessionData, null, 2), { mode: 0o600 });
+            try { fs.chmodSync(this.sessionFile, 0o600); } catch { /* ignore */ }
             console.log(`updated session cache-file ${this.sessionFile}`);
         } catch (error) {
             console.error('保存会话失败:', error);
@@ -445,17 +457,13 @@ export class EastMoneyTrader extends WebTrader {
      * 获取股票信息
      */
     async getStockInfo(stockCode: string): Promise<StockInfo> {
-        // 判断是否存在缓存中
-        if (this.stockCache[stockCode]) {
-            return this.stockCache[stockCode];
+        const code = pureStockCode(stockCode);
+        const cached = this.stockCache[code];
+        if (cached && cached.date === beijingDateStr() && Date.now() - cached.cachedAt < STOCK_INFO_TTL_MS) {
+            return cached.info;
         }
         const formData = new URLSearchParams();
-        formData.append('stockCode', stockCode);
-        // 查询委托价格是否合理，这里不传接口会返回 Status非0
-        // formData.append('price', '3.75');
-        // formData.append('tradeType', 'B');
-        // formData.append('stockName', '西安银行');
-        // formData.append('market', 'HA');
+        formData.append('stockCode', code);
         const response = await this._postData(this._getApiUrl('get_stock_today_info'), formData);
 
         const result = response.data as ApiResponse;
@@ -465,7 +473,7 @@ export class EastMoneyTrader extends WebTrader {
         }
 
         const ZqInfo = result.Data?.ZqInfo || {};
-        console.log(`获取 ${stockCode} 股票信息结果：${JSON.stringify(ZqInfo)}`);
+        console.log(`获取 ${code} 股票信息结果：${JSON.stringify(ZqInfo)}`);
 
         const stockInfo = {
             Code: ZqInfo.Zqdm,
@@ -475,8 +483,7 @@ export class EastMoneyTrader extends WebTrader {
             MinPrice: parseFloat(ZqInfo.Dtjg),
         } as StockInfo;
 
-        this.stockCache[stockCode] = stockInfo;
-
+        this.stockCache[code] = { info: stockInfo, date: beijingDateStr(), cachedAt: Date.now() };
         return stockInfo;
     }
 
@@ -557,7 +564,11 @@ export class EastMoneyTrader extends WebTrader {
                 this._formatTime(xqEntrust.Bpsj), // 申报时间
                 xqEntrust.Wtzt,               // 委托状态
                 xqEntrust.Zqdm,               // 股票代码
-                xqEntrust.Zqmc                // 股票名称
+                xqEntrust.Zqmc,               // 股票名称
+                0,
+                String(xqEntrust.Market ?? ''), // 市场（撤单必须复用）
+                String(xqEntrust.Mmlb ?? ''),   // 买卖原始码（撤单必须复用）
+                String(xqEntrust.Wtrq ?? ''),   // 委托日期 YYYYMMDD（撤单必须复用）
             ));
         }
 
@@ -591,31 +602,91 @@ export class EastMoneyTrader extends WebTrader {
 
     /**
      * 撤销委托
+     *
+     * 关键：wtrq/market/mmlb 不能写死。深市/买委托写死 HA/0S 会导致撤不掉。
+     * 优先从当日委托列表里查回原始字段；查不到则拒绝，而不是发出错误请求。
      */
     async cancelEntrust(entrustNo: string): Promise<boolean> {
+        let found: Entrust | undefined;
+        try {
+            found = (await this.getEntrust()).find((e) => e.entrustNo === entrustNo);
+        } catch (e) {
+            console.warn(`[EastMoney] 撤单前查询委托失败: ${(e as Error).message}`);
+        }
+        if (!found) {
+            console.warn(`[EastMoney] 撤单失败：当日委托中找不到 ${entrustNo}，拒绝盲撤`);
+            return false;
+        }
+        const dateStr = found.entrustDate || beijingDateStr().replace(/-/g, '');
+        const market = found.market || 'HA';
+        const mmlb = found.mmlb || (found.bsType === 'B' ? '0B' : '0S');
         const formData = new URLSearchParams();
-        const date = new Date();
-        const dateStr = `${date.getFullYear()}${(date.getMonth() + 1) > 9 ? date.getMonth() + 1 : '0' + date.getMonth() + 1}${date.getDate() > 9 ? date.getDate() : '0' + date.getDate()}`
         formData.append('wtrq', dateStr);
         formData.append('wtbh', entrustNo);
-        formData.append('market', 'HA');
-        formData.append('mmlb', '0S');
+        formData.append('market', market);
+        formData.append('mmlb', mmlb);
         const response = await this._postData(this._getApiUrl('cancel_stock'), formData);
         const result = response.data as ApiResponse;
         if (result.Status !== 0) {
             console.log(`撤销失败, ${JSON.stringify(result)}`);
             return false;
         }
-        console.log(`撤销委托 ${entrustNo} 成功`);
+        console.log(`撤销委托 ${entrustNo} 成功（market=${market}, mmlb=${mmlb}, wtrq=${dateStr}）`);
         return true;
+    }
+
+    /** 从券商返回中提取委托编号（不同接口可能是字符串/数组/对象） */
+    private extractEntrustNo(data: any): string {
+        if (!data) return '';
+        if (typeof data === 'string') return data.trim();
+        if (Array.isArray(data)) {
+            for (const item of data) {
+                const id = this.extractEntrustNo(item);
+                if (id) return id;
+            }
+            return '';
+        }
+        if (typeof data === 'object') {
+            for (const key of ['Wtbh', 'wtbh', 'EntrustNo', 'entrustNo', 'OrderId', 'orderId']) {
+                const value = data[key];
+                if (value !== undefined && String(value).trim()) return String(value).trim();
+            }
+            if ('Data' in data) return this.extractEntrustNo(data.Data);
+        }
+        return '';
+    }
+
+    /** 提交超时/网络错误后，用当日委托反查是否已受理，避免盲目重试重复下单 */
+    private async findMatchingEntrust(security: string, price: number, amount: number, entrustBs: string): Promise<string> {
+        const list = await this.getEntrust();
+        const code = pureStockCode(security);
+        const found = list.find((e) =>
+            pureStockCode(e.stockCode) === code &&
+            e.entrustAmount === amount &&
+            Math.abs(e.entrustPrice - price) < 0.001 &&
+            (e.mmlb ? e.mmlb.includes(entrustBs) : e.bsType === entrustBs) &&
+            !e.entrustStatus.includes('撤') &&
+            !e.entrustStatus.includes('废'),
+        );
+        return found?.entrustNo ?? '';
     }
 
     /**
      * 交易核心方法
      */
-    private async _trade(security: string, price: number = 0, amount: number = 0, volume: number = 0, entrustBs: string = 'B'): Promise<void> {
+    private async _trade(security: string, price: number = 0, amount: number = 0, volume: number = 0, entrustBs: string = 'B'): Promise<string> {
 
         const stockInfo = await this.getStockInfo(security)
+
+        if (!Number.isFinite(price) || price <= 0) {
+            throw new TradeError('价格必须为正数');
+        }
+        if (!Number.isInteger(amount) || amount <= 0) {
+            throw new TradeError('数量必须为正整数');
+        }
+        if (entrustBs === 'B' && amount % 100 !== 0) {
+            throw new TradeError('买入数量必须是 100 的整数倍');
+        }
 
         // 挂买单才需要去核验是否够金额
         if (entrustBs === 'B') {
@@ -638,40 +709,55 @@ export class EastMoneyTrader extends WebTrader {
             }
         }
 
-        if (amount === 0) {
-            throw new TradeError('数量不能为0');
-        }
-
         const formData = new URLSearchParams();
-        formData.append('stockCode', security);
+        formData.append('stockCode', pureStockCode(security));
         formData.append('price', price.toString());
         formData.append('amount', amount.toString());
         formData.append('zqmc', stockInfo.Name);
         formData.append('tradeType', entrustBs);
         formData.append('market', stockInfo.Market);
-        // formData.append('gddm', 'A253992969');
 
-        const response = await this._postData(this._getApiUrl('submit'), formData);
+        let response: any;
+        try {
+            response = await this._postData(this._getApiUrl('submit'), formData);
+        } catch (err) {
+            const message = (err as Error).message || String(err);
+            // 超时/网络异常：先反查当日委托，避免"已报单但客户端认为失败"后模型重试
+            try {
+                const existing = await this.findMatchingEntrust(security, price, amount, entrustBs);
+                if (existing) {
+                    console.warn(`[EastMoney] 提交异常但查得已受理委托 ${existing}，按成功处理`);
+                    return existing;
+                }
+            } catch { /* 查询也失败 */ }
+            throw new TradeError(`下单请求超时/网络异常，结果未知；请先用 trader_entrust 查询确认，不要盲目重试：${message}`);
+        }
 
         const result = response.data as ApiResponse;
         if (result.Status !== 0) {
             throw new TradeError(`下单失败, ${JSON.stringify(result)}`);
         }
 
-        console.log('下单成功');
+        const entrustNo = this.extractEntrustNo(result.Data);
+        if (!entrustNo) {
+            // 受理成功但未返回委托号：保留 pending 由对账按股票/价格/数量匹配，避免丢失
+            console.warn(`[EastMoney] 下单成功但未返回委托号，等待对账匹配: ${security} ${price} ${amount}`);
+        }
+        console.log(`下单成功 ${security} ${entrustBs} ${amount}@${price} wtbh=${entrustNo || '(unknown)'}`);
+        return entrustNo;
     }
 
     /**
      * 买入股票
      */
-    async buy(stockCode: string, price: number, amount: number): Promise<void> {
+    async buy(stockCode: string, price: number, amount: number): Promise<string> {
         return this._trade(stockCode, price, amount, 0, 'B');
     }
 
     /**
      * 卖出股票
      */
-    async sell(stockCode: string, price: number, amount: number): Promise<void> {
+    async sell(stockCode: string, price: number, amount: number): Promise<string> {
         return this._trade(stockCode, price, amount, 0, 'S');
     }
 

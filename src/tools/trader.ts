@@ -18,6 +18,7 @@ import type { Tool } from "./types.js";
 import { EastMoneyTrader } from "../trader/eastmoney.js";
 import { TradeRouter } from "../trader/router.js";
 import { TradeError } from "../trader/exceptions.js";
+import { envBool, envEnum } from "../common/config.js";
 
 // ============== 登录工具（实盘） ==============
 
@@ -220,9 +221,9 @@ export const traderBuyTool: Tool<{
   inputSchema: {
     type: "object",
     properties: {
-      stock_code: { type: "string", description: "股票代码，如 '600000'" },
-      price: { type: "number", description: "买入价格（0 表示用最新价）" },
-      amount: { type: "number", description: "买入股数（100 的整数倍）" },
+      stock_code: { type: "string", description: "股票代码，如 '600000'（6 位 A 股/北交所代码）", minLength: 6, maxLength: 9 },
+      price: { type: "number", description: "买入价格（0 表示用最新价；实盘必须显式限价）", minimum: 0, maximum: 1_000_000 },
+      amount: { type: "integer", description: "买入股数（100 的整数倍）", minimum: 100, multipleOf: 100 },
       strategy_tag: { type: "string", description: "策略标签，如 heartbeat/alert/manual，默认 manual" },
       reason: { type: "string", description: "本次买入的策略原因/决策依据，将写入执行日志供用户复盘，如『突破前高放量，MACD金叉』" },
     },
@@ -255,9 +256,9 @@ export const traderSellTool: Tool<{
   inputSchema: {
     type: "object",
     properties: {
-      stock_code: { type: "string", description: "股票代码，如 '600000'" },
-      price: { type: "number", description: "卖出价格（0 表示用最新价）" },
-      amount: { type: "number", description: "卖出股数" },
+      stock_code: { type: "string", description: "股票代码，如 '600000'（6 位 A 股/北交所代码）", minLength: 6, maxLength: 9 },
+      price: { type: "number", description: "卖出价格（0 表示用最新价；实盘必须显式限价）", minimum: 0, maximum: 1_000_000 },
+      amount: { type: "integer", description: "卖出股数（正整数；零股可卖）", minimum: 1 },
       strategy_tag: { type: "string", description: "策略标签，如 heartbeat/alert/manual，默认 manual" },
       reason: { type: "string", description: "本次卖出的策略原因/决策依据，将写入执行日志供用户复盘，如『触及止盈+10%』『破位止损』" },
     },
@@ -322,7 +323,7 @@ export const traderStockInfoTool: Tool<{
   async execute(input, _ctx) {
     try {
       // 模拟盘不需要登录实盘账户：getStockInfo 属于券商接口，未开启实盘时直接说明
-      if (process.env.TRADE_MODE !== 'live' || process.env.LIVE_TRADE_ENABLED !== 'true') {
+      if (envEnum('TRADE_MODE', ['paper', 'live'] as const, 'paper') !== 'live' || !envBool('LIVE_TRADE_ENABLED', false)) {
         return "模拟盘模式：不登录实盘账户，无法获取交易所级股票信息（涨停/跌停价）。请改用 finance_pankou_data 获取行情与名称。";
       }
       const trader = await EastMoneyTrader.getInstance();

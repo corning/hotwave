@@ -12,22 +12,34 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runAgent } from '../kernel/agent-loop.js';
+import { compactMessages } from '../kernel/compact.js';
+import { summarizeConversation } from '../kernel/summarize.js';
 import type { ToolRegistry } from '../kernel/tools.js';
 import { runtimeState } from './state.js';
 import { resolveWorkspaceDir } from '../common/paths.js';
+import { beijingParts, inBeijingTimeWindow, isAshareTradingDay } from '../common/market-time.js';
 
 type Listener = (event: any) => void;
+
+export type SystemPromptSource = string | (() => string | Promise<string>);
 
 export type KernelAgentOptions = {
   registry: ToolRegistry;
   model: any;
   apiKey: string;
-  systemPrompt: string;
+  /** 固定提示或每次 run 动态构建（注入工作区文档/时间/工具清单） */
+  systemPrompt: SystemPromptSource;
   agentId?: string;
   maxTurns?: number;
   maxTokens?: number;
   /** 工作区（默认 AGENT_WORKSPACE / ~/.hotwave/workspace） */
   workspaceDir?: string;
+  /** 上下文裁剪/压缩参数 */
+  compaction?: {
+    maxChars?: number;
+    keepMessages?: number;
+    keepChars?: number;
+  };
   /** 对话历史落库（不传则仅内存；心跳会话不落库） */
   chatStore?: {
     history(agentId: string, limit?: number): Array<{ role: 'user' | 'assistant'; content: string; created_at: string }>;
@@ -40,6 +52,8 @@ export class KernelAgent {
   readonly agentId: string;
   private listeners = new Set<Listener>();
   private history = new Map<string, any[]>();
+  /** 每个 session 的早期对话摘要（重启丢失；必要时会重新生成） */
+  private summaries = new Map<string, string>();
   private heartbeatStub = {
     updateConfig: (cfg: any) => { Object.assign(this.hbConfig, cfg ?? {}); },
     stop: () => this.stopHeartbeat(),
@@ -54,6 +68,11 @@ export class KernelAgent {
   constructor(private opts: KernelAgentOptions) {
     this.agentId = opts.agentId ?? 'main';
     this.wsDir = opts.workspaceDir ?? resolveWorkspaceDir();
+  }
+
+  private async resolveSystemPrompt(): Promise<string> {
+    const source = this.opts.systemPrompt;
+    return typeof source === 'function' ? await source() : source;
   }
 
   subscribe(fn: Listener): () => void {
@@ -79,9 +98,32 @@ export class KernelAgent {
     // 双通道：心跳用自己的 lane，不占用也不中断对话；对话反过来也不会中断心跳
     const isHeartbeatLane = sessionKey.startsWith('_heartbeat');
     const controller = isHeartbeatLane ? runtimeState.beginHeartbeat() : runtimeState.begin();
-    const history = this.historyFor(sessionKey, isHeartbeatLane);
+    const systemPrompt = await this.resolveSystemPrompt();
+
+    // 上下文裁剪/压缩：超预算时把较早消息摘要进 system prompt，最近消息原样保留
+    const compacted = await compactMessages(this.historyFor(sessionKey, isHeartbeatLane), {
+      maxChars: this.opts.compaction?.maxChars ?? 60_000,
+      keepMessages: this.opts.compaction?.keepMessages ?? 10,
+      keepChars: this.opts.compaction?.keepChars ?? 28_000,
+      previousSummary: this.summaries.get(sessionKey),
+      summarize: (transcript) =>
+        summarizeConversation({
+          model: this.opts.model,
+          apiKey: this.opts.apiKey,
+          transcript,
+          signal: controller.signal,
+        }),
+    });
+    if (compacted.compacted) {
+      this.history.set(sessionKey, compacted.messages);
+      this.summaries.set(sessionKey, compacted.summary);
+      console.log(`[context] ${sessionKey} 压缩 ${compacted.removed} 条早期消息，摘要 ${compacted.summary.length} 字`);
+    }
+    const promptWithSummary = compacted.summary
+      ? `${systemPrompt}\n\n## 历史对话摘要（系统压缩）\n${compacted.summary}`
+      : systemPrompt;
     const messages = [
-      ...history,
+      ...compacted.messages,
       { role: 'user', content: [{ type: 'text', text: userMessage }], timestamp: Date.now() },
     ];
 
@@ -91,12 +133,20 @@ export class KernelAgent {
 
     this.emit({ type: 'agent_start', runId, sessionKey, agentId: this.agentId, model: this.opts.model.id }, opts?.onEvent);
 
+    let timedOut = false;
+    const timeoutTimer = opts?.timeoutMs && opts.timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          try { controller.abort(); } catch { /* ignore */ }
+        }, opts.timeoutMs)
+      : null;
+
     let text = '';
     try {
       const result = await runAgent({
         model: this.opts.model,
         apiKey: this.opts.apiKey,
-        systemPrompt: this.opts.systemPrompt,
+        systemPrompt: promptWithSummary,
         registry: this.opts.registry,
         messages,
         maxTurns: this.opts.maxTurns ?? 6,
@@ -119,12 +169,14 @@ export class KernelAgent {
         },
       });
 
+      if (timedOut) throw new Error(`LLM 运行超时（${opts?.timeoutMs}ms）`);
+
       this.history.set(sessionKey, result.messages);
       if (!isHeartbeatLane && this.opts.chatStore && result.text) {
         try { this.opts.chatStore.append(this.agentId, 'assistant', result.text, runId); } catch { /* ignore */ }
       }
-      if (isHeartbeatLane) runtimeState.endHeartbeat();
-      else runtimeState.end();
+      if (isHeartbeatLane) runtimeState.endHeartbeat(controller);
+      else runtimeState.end(controller);
       this.emit({ type: 'agent_end', runId, sessionKey, messages: result.messages, turns: result.turns, toolCalls: result.toolCallCount }, opts?.onEvent);
 
       return {
@@ -137,10 +189,12 @@ export class KernelAgent {
       };
     } catch (e) {
       const message = (e as Error).message;
-      if (isHeartbeatLane) runtimeState.endHeartbeat(message);
-      else runtimeState.end(message);
+      if (isHeartbeatLane) runtimeState.endHeartbeat(controller, message);
+      else runtimeState.end(controller, message);
       this.emit({ type: 'agent_error', runId, sessionKey, error: message }, opts?.onEvent);
       throw e;
+    } finally {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
     }
   }
 
@@ -181,6 +235,7 @@ export class KernelAgent {
 
   async reset(sessionKey: string): Promise<void> {
     this.history.delete(sessionKey);
+    this.summaries.delete(sessionKey);
     if (!sessionKey.startsWith('_heartbeat')) {
       try { this.opts.chatStore?.clear(this.agentId); } catch { /* ignore */ }
     }
@@ -232,14 +287,7 @@ export class KernelAgent {
   }
 
   private inActiveHours(): boolean {
-    const { start, end } = this.hbConfig.activeHours;
-    const now = new Date();
-    const hhmm = now.getHours() * 60 + now.getMinutes();
-    const parse = (s: string) => {
-      const [h, m] = s.split(':').map((x) => Number(x));
-      return (h || 0) * 60 + (m || 0);
-    };
-    return hhmm >= parse(start) && hhmm <= parse(end);
+    return inBeijingTimeWindow(this.hbConfig.activeHours.start, this.hbConfig.activeHours.end);
   }
 
   /** 状态文件：记录上次成功触发时间，重启后按"上次+间隔"续算 */
@@ -306,7 +354,13 @@ export class KernelAgent {
       return;
     }
     if (reason !== 'session_change' && !this.inActiveHours()) {
-      this.hbLastSkipReason = '非活跃时段 ' + this.hbConfig.activeHours.start + '-' + this.hbConfig.activeHours.end;
+      this.hbLastSkipReason = '非活跃时段 ' + this.hbConfig.activeHours.start + '-' + this.hbConfig.activeHours.end + '（北京时间）';
+      console.log('[' + stamp + '] [heartbeat] 跳过：' + this.hbLastSkipReason);
+      return;
+    }
+    // 非交易日（周末/法定节假日）不跑心跳，避免空烧 token 与节假日误判
+    if (reason !== 'session_change' && !isAshareTradingDay()) {
+      this.hbLastSkipReason = '非 A 股交易日 ' + beijingParts().date;
       console.log('[' + stamp + '] [heartbeat] 跳过：' + this.hbLastSkipReason);
       return;
     }

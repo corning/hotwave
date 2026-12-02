@@ -72,7 +72,7 @@ export type HotwavePaths = {
 };
 
 export function hotwaveHomeDir(): string {
-  const raw = process.env.HOTWAVE_HOME || process.env.HOTWAVE_CONFIG_DIR;
+  const raw = process.env.HOTWAVE_HOME;
   return raw && raw.trim() ? expandHome(raw.trim()) : path.join(HOME, '.hotwave');
 }
 
@@ -145,9 +145,11 @@ export function ensureHotwaveHome(opts?: { workspaceDir?: string; quiet?: boolea
 
   for (const dir of [p.home, ws, p.config, p.sessions, p.logs, p.data]) {
     if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       created.push(dir);
     }
+    // 已存在的旧目录也收紧权限（README 声称 600/700，必须真实成立）
+    try { fs.chmodSync(dir, 0o700); } catch { /* 非 POSIX 平台忽略 */ }
   }
 
   const result: InitResult = {

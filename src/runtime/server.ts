@@ -1,15 +1,11 @@
 /**
  * Agent 运行时（单进程）
  *
- * 一个进程承担全部职责（旧 gateway-entry 已删除，不再有第二个进程）：
- *   - HTTP   :8791    对话 SSE、客户端 /api、控制面、监控、WebSocket /ws
- *   - 内嵌网关 :18789  WS RPC（本机脚本 / 兼容客户端）
+ * 一个进程承担全部职责：
+ *   - HTTP :8791  对话 SSE、客户端 /api、控制面、监控、WebSocket /ws
  *   - 心跳定时唤醒、监控告警、通知路由（NotificationRouter）
  *
- * 单进程的关键收益：交易/监控/审批只有一份实例（TradeRouter、EastMoneyTrader、
- * MonitorManager、ApprovalBridge 都是进程内单例），不会出现"网关没起 -> 实盘资产 502"。
- *
- * 端口固定：任一端口被占用即启动失败退出（不递延），保证同一时刻只有一个实例。
+ * 端口固定：只监听 AGENT_RUNTIME_PORT（默认 8791），HTTP 与 WebSocket 共用；
  */
 // Node 版本守卫：项目依赖 ESM 与原生模块预编译，要求 Node >= 22。
 // 常见坑：DevEco Studio / 系统自带的 node 18 会遮蔽 nvm，导致 ERR_REQUIRE_ESM。
@@ -35,14 +31,19 @@ import { buildModel } from './model.js';
 import { startGatewayServer } from './rpc/server.js';
 import { handlers, type GwClient } from './rpc/handlers.js';
 import { KernelAgent } from './kernel-agent.js';
+import {
+  authorizeHttp,
+  checkRequestOrigin,
+  isPublicPath,
+  type AuthContext,
+} from './auth.js';
+import { ensureAdminToken } from '../common/security.js';
+import { envBool, envInt, envString, resolveApiKey, validateRuntimeConfig } from '../common/config.js';
 import { ensureHotwaveHome, resolveWorkspaceDir, hotwavePaths, packageRoot } from '../common/paths.js';
 import { acquireRuntimeLock } from '../common/instance-lock.js';
 import { loadedEnvFiles } from '../common/env.js';
+import { buildSystemPrompt } from './prompt.js';
 
-const PORT = Number(process.env.AGENT_RUNTIME_PORT || 8791);
-const HOST = process.env.AGENT_RUNTIME_HOST || '127.0.0.1';
-const TOKEN = process.env.AGENT_RUNTIME_TOKEN || '';
-const GW_PORT = Number(process.env.HOTWAVE_GW_PORT || 18789);
 /** 工作区：AGENT_WORKSPACE 覆盖，否则 ~/.hotwave/workspace（见 common/paths.ts） */
 const WORKSPACE = resolveWorkspaceDir();
 const STARTED = Date.now();
@@ -54,22 +55,6 @@ const VERSION = (() => {
     return '0.0.0';
   }
 })();
-
-/** 统一系统提示（HTTP chat 与内嵌网关 chat.send 共用一份，避免两套人格） */
-const SYSTEM_PROMPT = process.env.AGENT_SYSTEM_PROMPT || `你是一名专业的量化交易分析师与投资顾问，专注于 A 股市场。
-
-## 核心原则
-- 资本保全是第一纪律，风险收益比是唯一尺度
-- 数据驱动，情绪隔离——让 K 线、成交量、资金流向说话
-- 所有建议必须附带入场条件、止损位、目标位
-- 不承诺收益，不保证准确，不参与带单/喊单
-
-## 可用工具
-- 行情: finance_kline / finance_pankou_data / finance_f10_data / finance_index_data / finance_10jqka_hot / finance_eastmoney_hot / market_anomaly / market_big_order / market_analysis
-- 交易: trader_mode / trader_balance / trader_position / trader_entrust / trader_deal / trader_buy / trader_sell / trader_cancel / trader_stock_info
-- 文件与命令: read / write / edit / exec / list / grep
-
-行情数据工具优先用于回答行情相关咨询；涉及交易委托前先确认账户状态与风控规则。`;
 
 async function readJson(req: any): Promise<any> {
   let body = '';
@@ -83,12 +68,24 @@ function json(res: any, code: number, data: unknown) {
 }
 
 async function main() {
+  // 配置在进入主流程后解析：非法值会作为启动错误清晰输出，而不是模块加载阶段崩栈
+  const PORT = envInt('AGENT_RUNTIME_PORT', 8791, { min: 1, max: 65535 });
+  const HOST = envString('AGENT_RUNTIME_HOST', '127.0.0.1');
+
   // 用户级目录首次初始化：~/.hotwave/{workspace,config,sessions} + .env 模板 + 旧 workspace 迁移
   const init = ensureHotwaveHome({ workspaceDir: WORKSPACE });
   console.log('[runtime] home=' + hotwavePaths().home + ' workspace=' + WORKSPACE);
+  const adminToken = ensureAdminToken();
+  if (adminToken.created) {
+    console.log(
+      adminToken.persisted
+        ? '[runtime] 已生成 WebSocket 管理员 Token 并写入 ' + adminToken.envFile
+        : '[runtime] 已生成 WebSocket 管理员 Token（写入 .env 失败，仅本进程有效）',
+    );
+  }
 
   // 单实例守卫：同一 HOTWAVE_HOME 只允许一个运行时。
-  // 多开会共享同一数据目录与交易账户，导致审批/告警/交易回执互相覆盖；
+  // 多开会共享同一数据目录与交易账户，导致告警/交易回执互相覆盖；
   // 这里直接拒绝启动，而不是"带病运行"。
   // 接管旧实例：只认命令行 --take-over（不再从 .env / 环境变量读开关）
   const TAKE_OVER = process.argv.includes('--take-over');
@@ -99,7 +96,6 @@ async function main() {
         startedAt: new Date().toISOString(),
         host: HOST,
         port: PORT,
-        gwPort: GW_PORT,
         workspace: WORKSPACE,
         home: hotwavePaths().home,
 
@@ -120,15 +116,14 @@ async function main() {
     );
   }
 
-  const runtime = await buildRuntime({ workspaceDir: WORKSPACE });
   const model = buildModel();
-  const apiKey = process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY || '';
-  if (!apiKey) {
-    console.error('[runtime] 缺少 API Key，无法启动');
-    process.exit(1);
-  }
+  const apiKeyInfo = resolveApiKey(model.provider);
+  const apiKey = apiKeyInfo.key;
+  const configWarnings = validateRuntimeConfig();
+  for (const warning of configWarnings) console.warn('[config] ' + warning);
+
+  const runtime = await buildRuntime({ workspaceDir: WORKSPACE });
   console.log('[runtime] 工具数:', runtime.tools.length, '| 模型:', model.provider + '/' + model.id);
-  console.log('[runtime] 审批策略:', (runtime.ctx.get('approvalPolicy') as any).describe());
 
   // 内嵌网关就绪前即可接收 HTTP 请求：状态用 let 占位，未就绪时 handler 明确报错而非抛 TDZ
   const gwClient: GwClient = {
@@ -161,24 +156,36 @@ async function main() {
     registry: runtime.registry,
     model,
     apiKey,
-    systemPrompt: SYSTEM_PROMPT,
+    systemPrompt: () => buildSystemPrompt({ workspaceDir: WORKSPACE, toolNames: runtime.tools }),
     agentId: 'main',
     workspaceDir: WORKSPACE,
-    maxTurns: Number(process.env.AGENT_MAX_TURNS || 6),
-    maxTokens: Number(process.env.AGENT_MAX_TOKENS || 8192),
+    maxTurns: envInt('AGENT_MAX_TURNS', 6, { min: 1 }),
+    maxTokens: envInt('AGENT_MAX_TOKENS', 8192, { min: 1 }),
     chatStore: runtime.data.chatStore,
   });
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const method = req.method || 'GET';
 
-    // 鉴权（本机回环且未配置 token 时放行）
-    if (TOKEN && req.headers.authorization !== 'Bearer ' + TOKEN) {
-      json(res, 401, { ok: false, message: 'unauthorized' });
+    // CSRF：浏览器跨站请求（Origin/Sec-Fetch-Site）直接拒绝；CLI/原生客户端无 Origin
+    const origin = checkRequestOrigin(req);
+    if (!origin.ok) {
+      json(res, 403, { ok: false, message: origin.reason || 'origin not allowed' });
       return;
     }
 
-    if (req.method === 'GET' && url.pathname === '/health') {
+    // 统一鉴权：公开路径（health/配对页/扫码兑换）放行，其余要求设备密钥/Admin Token/本机直连
+    let auth: AuthContext | undefined;
+    if (!isPublicPath(method, url.pathname)) {
+      auth = authorizeHttp(req, runtime.data.deviceStore);
+      if (!auth.ok) {
+        json(res, 401, { ok: false, message: auth.reason || 'unauthorized' });
+        return;
+      }
+    }
+
+    if (method === 'GET' && url.pathname === '/health') {
       json(res, 200, {
         ok: true,
         service: 'hotwave-agent-runtime',
@@ -280,18 +287,6 @@ async function main() {
       return;
     }
 
-    if (req.method === 'GET' && url.pathname === '/approvals') {
-      json(res, 200, { ok: true, items: runtimeState.approvals });
-      return;
-    }
-
-    if (req.method === 'POST' && url.pathname.startsWith('/approvals/')) {
-      const id = url.pathname.slice('/approvals/'.length);
-      runtimeState.approvals = runtimeState.approvals.filter((a) => a.id !== id);
-      json(res, 200, { ok: true, id });
-      return;
-    }
-
     // ---- APP / 桌面端客户端 API（/api/*、/pair/redeem） ----
     if (await handleClientApi(req, res, {
       runtime,
@@ -299,11 +294,11 @@ async function main() {
       getGateway: () => gw,
       callGateway: (m, params) => callHandler(m, params),
       version: VERSION,
-    })) {
+    }, auth)) {
       return;
     }
 
-    if (req.method !== 'POST' || url.pathname !== '/chat/send') {
+    if (method !== 'POST' || url.pathname !== '/chat/send') {
       json(res, 404, { ok: false, message: 'not found' });
       return;
     }
@@ -317,13 +312,7 @@ async function main() {
     const content = String(parsed?.content ?? parsed?.message ?? '').trim();
     if (!content) { json(res, 400, { ok: false, message: 'content required' }); return; }
 
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    });
-
+    // 不在调用前写 SSE 头：streamChat 内部会写，避免 writeHead 二次调用
     await streamChat(req, res, agent, content, 'main');
   });
 
@@ -351,39 +340,32 @@ async function main() {
 
   console.log('[runtime] listening http://' + HOST + ':' + PORT + ' (workspace=' + WORKSPACE + ')');
 
-  // ============== 内嵌网关（同进程）==============
-  // WS RPC(:18789) + 反连长连接(:18791) + MonitorManager + NotificationRouter + 心跳
+  // ============== 内嵌网关（同进程，复用 8791 的 HTTP 服务）==============
   try {
     gw = await startGatewayServer({
-      port: GW_PORT,
-      token: process.env.HOTWAVE_GW_TOKEN,
       httpServer: server,
       wsPath: '/ws',
       verifyDevice: (secret: string) => runtime.data.deviceStore.findActiveBySecret(secret),
       onAlertPersist: (alert: unknown) => { runtime.data.monitorAlertStore.record(alert); },
       agent,
-      monitor: process.env.MONITOR_ENABLED === 'false' ? undefined : { enabled: true },
-      heartbeat: process.env.HOTWAVE_HEARTBEAT === 'false'
-        ? undefined
-        : {
+      monitor: envBool('MONITOR_ENABLED', true) ? { enabled: true } : undefined,
+      heartbeat: envBool('HOTWAVE_HEARTBEAT', true)
+        ? {
           enabled: true,
-          intervalMs: Number(process.env.HOTWAVE_HEARTBEAT_INTERVAL_MS || 600_000),
+          intervalMs: envInt('HOTWAVE_HEARTBEAT_INTERVAL_MS', 600_000, { min: 60_000 }),
           activeHours: {
-            start: process.env.HEARTBEAT_START || '09:00',
-            end: process.env.HEARTBEAT_END || '15:20',
+            start: envString('HEARTBEAT_START', '09:00'),
+            end: envString('HEARTBEAT_END', '15:20'),
           },
-        },
+        }
+        : undefined,
     });
   } catch (e) {
     const err = e as any;
-    console.error(
-      '[runtime] 内嵌网关监听 :' + GW_PORT + ' 失败：' + (err?.message ?? err) + '\n' +
-        '  说明：网关已并入本进程，不能再单独启动 gateway。\n' +
-        '  若端口被旧服务占用：launchctl bootout gui/$(id -u)/com.hotwave.runtime',
-    );
+    console.error('[runtime] 内嵌网关启动失败：' + (err?.message ?? err));
     process.exit(1);
   }
-  console.log('[runtime] 内嵌网关 ws://' + HOST + ':' + PORT + '/ws 与 ws://127.0.0.1:' + gw.port);
+  console.log('[runtime] WebSocket ws://' + HOST + ':' + PORT + '/ws（与 HTTP 同端口）');
   console.log('[runtime] 客户端 API http://' + HOST + ':' + PORT + '/api（配对: hotwave pair）');
 
   const shutdown = () => {
@@ -397,4 +379,11 @@ async function main() {
   process.on('SIGINT', shutdown);
 }
 
-main().catch((e) => { console.error('[runtime] 启动失败:', e?.stack || e); process.exit(1); });
+main().catch((e) => {
+  if ((e as any)?.name === 'ConfigError') {
+    console.error('[runtime] 配置错误：' + (e as Error).message);
+  } else {
+    console.error('[runtime] 启动失败:', e?.stack || e);
+  }
+  process.exit(1);
+});

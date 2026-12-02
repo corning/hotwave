@@ -98,7 +98,7 @@ export class FeishuChannel implements Channel {
 
     const verificationToken = config.verificationToken as string | undefined;
     const encryptKey = config.encryptKey as string | undefined;
-    const gwUrl = (config.gatewayUrl as string) ?? "ws://localhost:18789";
+    const gwUrl = (config.gatewayUrl as string) ?? "ws://127.0.0.1:8791/ws";
     const gwToken = config.gatewayToken as string | undefined;
 
     // 1. 创建 Lark Client

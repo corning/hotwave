@@ -29,7 +29,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   // 防止动画先经过顶部区域触发 _loadMoreHistory，其 prepend+jumpTo 会打断动画并污染滚动位置
   bool _isScrollingToBottom = false;
   static const Duration _scrollDebounce = Duration(milliseconds: 150);
-  static const int _pageSize = 50;
   // 当前查看的日期（默认今天）；日历可切换
   String _selectedDate = '';
   // 当天历史分页：上滑到顶用 before 游标取更早的（限定 date 当天范围，不跨天）
@@ -186,17 +185,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
 
-    ref.read(messagesProvider.notifier).setMessages(history);
+    ref.read(messagesProvider.notifier).setMessages(history.messages);
     ref.read(chatLoading.notifier).state = false;
-    // 当天满页才可能有更早的历史可上滑加载
-    _hasMore = history.length >= _pageSize;
+    // hasMore 来自服务端（旧→新升序 + 是否还有更早记录）
+    _hasMore = history.hasMore;
 
     // 加载完当天聊天内容后定位到底部（force：初始进入与日历切换日期都强制回底）
     _scrollToBottom(instant: true, force: true);
   }
 
   /// 上滑加载当天更早的历史：before 游标取当前最旧消息之前的记录，
-  /// 限定 date/beforeDate 当天范围，不跨天。当天加载完（< 一页）则停止。
+  /// 限定 date/beforeDate 当天范围，不跨天。服务端 hasMore=false 时停止。
   Future<void> _loadMoreHistory() async {
     if (_loadingMore || !_hasMore) return;
     final agent = ref.read(selectedAgent);
@@ -207,7 +206,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final oldestId = int.tryParse(messages.first.id);
     if (oldestId == null) return;
     _loadingMore = true;
-    List<Message>? older;
+    ChatHistoryResult? older;
     try {
       older = await ChatService.getChatHistory(
         agent.id,
@@ -228,12 +227,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _loadingMore = false;
       return;
     }
-    if (older.length < _pageSize) _hasMore = false;
-    if (older.isNotEmpty) {
+    // 服务端 hasMore 权威；旧服务端缺字段时 ChatService 已按整页推断
+    _hasMore = older.hasMore;
+    if (older.messages.isNotEmpty) {
       // 保持视觉位置：prepend 前 record 偏移，下一帧跳到原位置，避免上滑连续触发
       final oldMax = _scrollController.position.maxScrollExtent;
       final oldScroll = _scrollController.position.pixels;
-      ref.read(messagesProvider.notifier).prependMessages(older);
+      ref.read(messagesProvider.notifier).prependMessages(older.messages);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scrollController.hasClients) {
           _loadingMore = false;

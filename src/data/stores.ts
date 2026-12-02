@@ -169,6 +169,104 @@ export class TradeStore {
     }
   }
 
+  /**
+   * 成交记录 + 执行日志同一事务写入。
+   * 旧实现两次独立 INSERT：进程在中间崩溃会出现"有成交无日志"或反之。
+   */
+  recordTradeWithLog(
+    t: TradeRecordInput,
+    log: ExecutionLogInput,
+  ): { ok: boolean; row?: TradeRow; error?: string } {
+    const db = getDatabase();
+    try {
+      let row: TradeRow | undefined;
+      const tx = db.transaction(() => {
+        const info = db.prepare(
+          `INSERT INTO trades
+           (mode, stock_code, stock_name, bs_type, price, amount, cost, total, status, entrust_no, strategy_tag, pnl, note)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          t.mode, t.stockCode, t.stockName ?? '', t.bsType, t.price, t.amount,
+          t.cost, t.total, t.status, t.entrustNo, t.strategyTag ?? '', t.pnl ?? 0, t.note ?? '',
+        );
+        row = db.prepare('SELECT * FROM trades WHERE id = ?').get(Number(info.lastInsertRowid)) as TradeRow;
+        db.prepare(
+          `INSERT INTO execution_logs (mode, title, description, status, log_type, trade_id, strategy_tag)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          log.mode, log.title, log.description ?? '', log.status ?? 'pending',
+          log.logType ?? 'system', row.id, log.strategyTag ?? '',
+        );
+      });
+      tx();
+      return { ok: true, row };
+    } catch (e) {
+      return { ok: false, error: (e as Error).message };
+    }
+  }
+
+  /** 实盘 pending 对账用：按委托号回写状态/价格/数量 */
+  updateTradeByEntrustNo(
+    entrustNo: string,
+    patch: { status: 'pending' | 'filled' | 'cancelled' | 'rejected'; price?: number; amount?: number; pnl?: number; note?: string },
+  ): boolean {
+    if (!entrustNo) return false;
+    try {
+      const info = getDatabase()
+        .prepare(
+          `UPDATE trades
+             SET status = ?,
+                 price = COALESCE(?, price),
+                 amount = COALESCE(?, amount),
+                 pnl = COALESCE(?, pnl),
+                 note = COALESCE(?, note)
+           WHERE entrust_no = ? AND mode = 'live' AND status = 'pending'`,
+        )
+        .run(patch.status, patch.price ?? null, patch.amount ?? null, patch.pnl ?? null, patch.note ?? null, entrustNo);
+      return info.changes > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /** 委托号缺失时的兜底回写（按 pending 行 id） */
+  updateTradeById(
+    id: number,
+    patch: { status: 'pending' | 'filled' | 'cancelled' | 'rejected'; price?: number; amount?: number; pnl?: number; note?: string },
+  ): boolean {
+    if (!id) return false;
+    try {
+      const info = getDatabase()
+        .prepare(
+          `UPDATE trades
+             SET status = ?,
+                 price = COALESCE(?, price),
+                 amount = COALESCE(?, amount),
+                 pnl = COALESCE(?, pnl),
+                 note = COALESCE(?, note)
+           WHERE id = ? AND mode = 'live' AND status = 'pending'`,
+        )
+        .run(patch.status, patch.price ?? null, patch.amount ?? null, patch.pnl ?? null, patch.note ?? null, id);
+      return info.changes > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  listPendingLiveTrades(limit = 200): TradeRow[] {
+    return getDatabase()
+      .prepare("SELECT * FROM trades WHERE mode = 'live' AND status = 'pending' ORDER BY id DESC LIMIT ?")
+      .all(Math.max(1, Math.min(limit, 500))) as TradeRow[];
+  }
+
+  /** 指定 UTC 区间内实盘下单次数（每日次数上限持久化，重启不丢） */
+  countLiveOrdersBetween(startUtc: string, endUtc: string): number {
+    const row = getDatabase()
+      .prepare("SELECT COUNT(*) c FROM trades WHERE mode = 'live' AND created_at >= ? AND created_at < ?")
+      .get(startUtc, endUtc) as { c: number };
+    return row?.c ?? 0;
+  }
+
   fetchTrades(mode: 'paper' | 'live', page = 1, pageSize = 50): TradeRow[] {
     return getDatabase()
       .prepare('SELECT * FROM trades WHERE mode = ? ORDER BY id ASC LIMIT ? OFFSET ?')
@@ -194,16 +292,53 @@ export class TradeStore {
     return row?.c ?? 0;
   }
 
-  /** 汇总：笔数 / 盈亏 / 胜率（APP 交易统计页） */
-  stats(mode?: string): { trades: number; wins: number; losses: number; pnl: number } {
-    const rows = (mode
-      ? getDatabase().prepare('SELECT pnl, bs_type FROM trades WHERE mode = ?').all(mode)
-      : getDatabase().prepare('SELECT pnl, bs_type FROM trades').all()) as Array<{ pnl: number; bs_type: string }>;
-    const sells = rows.filter((r) => r.bs_type === 'sell');
-    const wins = sells.filter((r) => r.pnl > 0).length;
-    const losses = sells.filter((r) => r.pnl < 0).length;
-    const pnl = sells.reduce((s, r) => s + (r.pnl || 0), 0);
-    return { trades: rows.length, wins, losses, pnl: Math.round(pnl * 100) / 100 };
+  /** 汇总：笔数 / 盈亏 / 胜率 / 成交额 / 策略维度 */
+  statsDetailed(mode?: string): {
+    totalCount: number;
+    buyCount: number;
+    sellCount: number;
+    winRate: number;
+    totalPnl: number;
+    totalAmount: number;
+    byStrategy: Array<{ strategyTag: string; count: number; pnl: number }>;
+  } {
+    const db = getDatabase();
+    const where = mode ? 'WHERE mode = ?' : '';
+    const arg = mode ? [mode] : [];
+    const row = db
+      .prepare(
+        `SELECT COUNT(*) AS totalCount,
+                SUM(CASE WHEN bs_type = 'buy' THEN 1 ELSE 0 END) AS buyCount,
+                SUM(CASE WHEN bs_type = 'sell' THEN 1 ELSE 0 END) AS sellCount,
+                SUM(CASE WHEN bs_type = 'sell' AND pnl > 0 THEN 1 ELSE 0 END) AS wins,
+                COALESCE(SUM(CASE WHEN bs_type = 'sell' THEN pnl ELSE 0 END), 0) AS totalPnl,
+                COALESCE(SUM(total), 0) AS totalAmount
+           FROM trades ${where}`,
+      )
+      .get(...arg) as any;
+    const sells = Number(row?.sellCount ?? 0);
+    const wins = Number(row?.wins ?? 0);
+    const byStrategy = db
+      .prepare(
+        `SELECT strategy_tag AS strategyTag, COUNT(*) AS count, COALESCE(SUM(pnl), 0) AS pnl
+           FROM trades ${where}
+          GROUP BY strategy_tag
+          ORDER BY count DESC`,
+      )
+      .all(...arg) as any[];
+    return {
+      totalCount: Number(row?.totalCount ?? 0),
+      buyCount: Number(row?.buyCount ?? 0),
+      sellCount: sells,
+      winRate: sells ? Math.round((wins / sells) * 1000) / 10 : 0,
+      totalPnl: Math.round(Number(row?.totalPnl ?? 0) * 100) / 100,
+      totalAmount: Math.round(Number(row?.totalAmount ?? 0) * 100) / 100,
+      byStrategy: byStrategy.map((r) => ({
+        strategyTag: r.strategyTag || 'manual',
+        count: Number(r.count),
+        pnl: Math.round(Number(r.pnl) * 100) / 100,
+      })),
+    };
   }
 
   listExecutionLogs(limit = 50, mode?: string): ExecutionLogRow[] {
@@ -215,6 +350,25 @@ export class TradeStore {
     return getDatabase()
       .prepare('SELECT * FROM execution_logs ORDER BY id DESC LIMIT ?')
       .all(limit) as ExecutionLogRow[];
+  }
+
+  listExecutionLogsPage(page = 1, pageSize = 50, mode?: string): ExecutionLogRow[] {
+    const { limit, offset } = pageArgs(page, pageSize);
+    if (mode) {
+      return getDatabase()
+        .prepare('SELECT * FROM execution_logs WHERE mode = ? ORDER BY id DESC LIMIT ? OFFSET ?')
+        .all(mode, limit, offset) as ExecutionLogRow[];
+    }
+    return getDatabase()
+      .prepare('SELECT * FROM execution_logs ORDER BY id DESC LIMIT ? OFFSET ?')
+      .all(limit, offset) as ExecutionLogRow[];
+  }
+
+  countExecutionLogs(mode?: string): number {
+    const row = mode
+      ? (getDatabase().prepare('SELECT COUNT(*) c FROM execution_logs WHERE mode = ?').get(mode) as { c: number })
+      : (getDatabase().prepare('SELECT COUNT(*) c FROM execution_logs').get() as { c: number });
+    return row?.c ?? 0;
   }
 }
 
@@ -340,6 +494,41 @@ export class ChatStore {
     const rows = getDatabase()
       .prepare('SELECT * FROM chat_messages WHERE agent_id = ? ORDER BY id DESC LIMIT ?')
       .all(agentId, Math.max(1, Math.min(limit, 500))) as ChatRow[];
+    return rows.reverse();
+  }
+
+  /**
+   * 按日期/游标分页取历史（APP 日历 + 上滑加载）。
+   * - date：北京日期 YYYY-MM-DD（含当天）
+   * - endDate：北京日期 YYYY-MM-DD（不含该日；客户端传 date+1 作为当天上界）
+   * - beforeId：只取 id 小于该游标的更早消息
+   * 返回按 id 升序（旧→新），limit+1 用于判断 hasMore。
+   */
+  historyPage(params: {
+    agentId: string;
+    limit?: number;
+    beforeId?: number;
+    startUtc?: string;
+    endUtc?: string;
+  }): ChatRow[] {
+    const limit = Math.max(1, Math.min(params.limit ?? 50, 200));
+    const clauses = ['agent_id = ?'];
+    const args: unknown[] = [params.agentId];
+    if (params.beforeId && params.beforeId > 0) {
+      clauses.push('id < ?');
+      args.push(params.beforeId);
+    }
+    if (params.startUtc) {
+      clauses.push('created_at >= ?');
+      args.push(params.startUtc);
+    }
+    if (params.endUtc) {
+      clauses.push('created_at < ?');
+      args.push(params.endUtc);
+    }
+    const rows = getDatabase()
+      .prepare(`SELECT * FROM chat_messages WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`)
+      .all(...args, limit + 1) as ChatRow[];
     return rows.reverse();
   }
 

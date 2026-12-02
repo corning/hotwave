@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:hotwave_app/src/utils/http_util.dart';
 
 // ============================================================
 // ThemeColors — 语义化主题配色
@@ -165,10 +164,6 @@ final themeMode = StateProvider<String>((ref) => 'light');
 
 final themeList = StateProvider<List<String>>((ref) => ['light', 'default', 'red', 'green', 'night']);
 
-final userToken = StateProvider<String?>((ref) => null);
-
-final isLoggedIn = StateProvider<bool>((ref) => false);
-
 Future<String> getThemeMode() async {
   SharedPreferences prefs = await SharedPreferences.getInstance();
   String? themeMode = prefs.getString('themeMode');
@@ -178,21 +173,4 @@ Future<String> getThemeMode() async {
 Future<bool> setThemeMode(String mode) async {
   SharedPreferences prefs = await SharedPreferences.getInstance();
   return await prefs.setString('themeMode', mode);
-}
-
-Future<String?> getToken() async {
-  SharedPreferences prefs = await SharedPreferences.getInstance();
-  return prefs.getString('USER_TOKEN');
-}
-
-Future<bool> setToken(String token) async {
-  HttpUtil.updateToken(token);
-  SharedPreferences prefs = await SharedPreferences.getInstance();
-  return await prefs.setString('USER_TOKEN', token);
-}
-
-Future<bool> removeToken() async {
-  HttpUtil.updateToken(null);
-  SharedPreferences prefs = await SharedPreferences.getInstance();
-  return await prefs.remove('USER_TOKEN');
 }

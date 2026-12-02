@@ -7,8 +7,10 @@
  * 环境变量：
  *   CHANNELS_ENABLED=true      启用内启动
  *   CHANNELS=feishu,dingtalk   指定要启动的渠道；留空=自动启用所有已配置凭据的渠道
- *   HOTWAVE_GW_URL / HOTWAVE_GW_TOKEN  渠道连接网关用（默认 ws://localhost:18789）
+ *   HOTWAVE_GW_TOKEN  渠道连接网关用；URL 由 AGENT_RUNTIME_PORT 推导（默认 ws://127.0.0.1:8791/ws）
  */
+
+import { envBool, envInt, envList } from '../../common/config.js';
 
 export type ChannelHandleLike = { name: string; close: () => void };
 
@@ -17,17 +19,14 @@ export function createChannelRuntimePlugin(out?: ChannelHandleLike[]) {
     name: 'channels-runtime',
     inject: [],
     async apply(ctx: any) {
-      if (process.env.CHANNELS_ENABLED !== 'true') {
+      if (!envBool('CHANNELS_ENABLED', false)) {
         console.log('[channels-runtime] 未启用（CHANNELS_ENABLED!=true），如需在运行时内启动请设置');
         return;
       }
 
-      const gwUrl = process.env.HOTWAVE_GW_URL || 'ws://localhost:18789';
-      const gwToken = process.env.HOTWAVE_GW_TOKEN;
-      const wanted = (process.env.CHANNELS || '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const gwUrl = `ws://127.0.0.1:${envInt('AGENT_RUNTIME_PORT', 8791, { min: 1, max: 65535 })}/ws`;
+      const gwToken = process.env.HOTWAVE_GW_TOKEN ?? process.env.AGENT_RUNTIME_TOKEN;
+      const wanted = envList('CHANNELS');
 
       const pick = (name: string) => wanted.length === 0 || wanted.includes(name);
 

@@ -178,15 +178,6 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
                     onTap: () => context.push('/agent'),
                   ),
                   const SizedBox(height: 12),
-                  // 审批中心入口
-                  _buildEntryTile(
-                    context,
-                    icon: Icons.verified_user_outlined,
-                    title: '审批中心',
-                    subtitle: '敏感工具执行前的远程审批',
-                    onTap: () => context.push('/approvals'),
-                  ),
-                  const SizedBox(height: 12),
                   // 连接设置入口（私有部署：主机地址/Tailscale 域名）
                   _buildEntryTile(
                     context,

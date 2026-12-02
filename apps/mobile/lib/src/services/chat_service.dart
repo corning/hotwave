@@ -6,6 +6,10 @@ import 'package:hotwave_app/src/utils/http_util.dart';
 import 'package:hotwave_app/src/config/api.dart';
 
 class ChatService {
+  /// 服务端单页上限（/api/chat/history 默认 50）；仅用于旧服务端缺少
+  /// hasMore 字段时按整页推断是否还有更早记录。
+  static const int _defaultPageSize = 50;
+
   /// 发送消息 (同步模式)
   static Future<Map<String, dynamic>?> sendMessage(
       String agentId, String content) async {
@@ -199,8 +203,10 @@ class ChatService {
   /// [date] YYYY-MM-DD 格式，只返回该日期之后的消息
   /// [before] 游标 ID，返回比该 ID 更早的消息（上拉加载更多）
   /// [beforeDate] YYYY-MM-DD 格式，返回该日期之前的消息（当天无数据时上拉使用）
-  /// 返回 null 表示请求失败
-  static Future<List<Message>?> getChatHistory(String agentId,
+  ///
+  /// 服务端按时间升序（旧→新）返回，并带 hasMore；此处保持升序，不再 reversed。
+  /// 返回 null 表示请求失败。
+  static Future<ChatHistoryResult?> getChatHistory(String agentId,
       {String? date, int? before, String? beforeDate}) async {
     final params = <String, dynamic>{'agentId': agentId};
     if (date != null) params['date'] = date;
@@ -208,24 +214,37 @@ class ChatService {
     if (beforeDate != null) params['beforeDate'] = beforeDate;
     final response =
         await HttpUtil.getInstance()?.get(Api.chatHistory, params);
-    if (response?.statusCode == 200 && response?.data != null) {
-      final List<dynamic> messages =
-          response?.data['messages'] ?? response?.data['data'] ?? [];
-      return messages
-          .map((e) => Message(
-                id: e['id']?.toString() ?? '',
-                content: e['content'] ?? '',
-                role: e['role'] ?? 'assistant',
-                agentId: e['agentId'] ?? '',
-                agentName: null,
-                timestamp: e['createdAt'] != null
-                    ? DateTime.tryParse(e['createdAt']) ?? DateTime.now()
-                    : DateTime.now(),
-              ))
-          .toList()
-          .reversed
-          .toList();
+    final data = response?.data;
+    if (response?.statusCode == 200 && data is Map) {
+      final raw = data['messages'] ?? data['data'] ?? const <dynamic>[];
+      final messages = raw is List
+          ? raw
+              .map((e) => Message(
+                    id: e['id']?.toString() ?? '',
+                    content: e['content'] ?? '',
+                    role: e['role'] ?? 'assistant',
+                    agentId: e['agentId'] ?? '',
+                    agentName: null,
+                    timestamp: e['createdAt'] != null
+                        ? DateTime.tryParse(e['createdAt']) ?? DateTime.now()
+                        : DateTime.now(),
+                  ))
+              .toList()
+          : <Message>[];
+      // hasMore 由服务端权威返回；旧服务端无该字段时按整页推断。
+      final hasMore = data['hasMore'] is bool
+          ? data['hasMore'] as bool
+          : messages.length >= _defaultPageSize;
+      return ChatHistoryResult(messages: messages, hasMore: hasMore);
     }
     return null;
   }
+}
+
+/// 聊天历史一页：升序消息列表 + 是否还有更早的记录。
+class ChatHistoryResult {
+  final List<Message> messages;
+  final bool hasMore;
+
+  const ChatHistoryResult({required this.messages, required this.hasMore});
 }

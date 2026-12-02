@@ -13,7 +13,8 @@ import { redeem, status as pairStatus, unpair, createTicket } from './pairing.js
 import { fetchMarket, fetchMarketGet } from '../data/market.js';
 import { TradeRouter } from '../trader/router.js';
 import { runtimeState } from './state.js';
-import type { DeviceRow } from '../data/stores.js';
+import { beijingDateStr, beijingDayEndUtc, beijingDayStartUtc } from '../common/market-time.js';
+import { authorizeHttp, type AuthContext } from './auth.js';
 
 export type ApiDeps = {
   runtime: Runtime;
@@ -35,54 +36,29 @@ function fail(res: ServerResponse, code: number, error: string): void {
   json(res, code, { ok: false, error });
 }
 
+const MAX_BODY_BYTES = 1_000_000;
+
 async function readJson(req: IncomingMessage): Promise<any> {
   let body = '';
-  req.on('data', (c) => (body += c));
-  await new Promise((r) => req.on('end', r));
+  let size = 0;
+  req.on('data', (c) => {
+    size += Buffer.byteLength(c as Buffer);
+    if (size > MAX_BODY_BYTES) {
+      req.destroy();
+      return;
+    }
+    body += c;
+  });
+  await new Promise<void>((resolve) => {
+    req.on('end', resolve);
+    req.on('close', resolve);
+    req.on('error', resolve);
+  });
   try {
     return JSON.parse(body || '{}');
   } catch {
     return {};
   }
-}
-
-function bearer(req: IncomingMessage): string {
-  const h = String(req.headers.authorization || '');
-  return h.startsWith('Bearer ') ? h.slice(7).trim() : '';
-}
-
-function isLoopback(req: IncomingMessage): boolean {
-  const ip = req.socket.remoteAddress || '';
-  return ip === '127.0.0.1' || ip === '::1' || ip.startsWith('::ffff:127.0.0.1');
-}
-
-type Auth = { ok: true; via: 'device' | 'token' | 'loopback'; device?: DeviceRow } | { ok: false };
-
-function authorize(req: IncomingMessage, deps: ApiDeps): Auth {
-  const token = bearer(req);
-  if (token) {
-    const admin = [process.env.AGENT_RUNTIME_TOKEN, process.env.HOTWAVE_GW_TOKEN].filter(Boolean);
-    if (admin.includes(token)) return { ok: true, via: 'token' };
-    const device = deps.runtime.data.deviceStore.findActiveBySecret(token);
-    if (device) {
-      deps.runtime.data.deviceStore.touch(device.device_id);
-      return { ok: true, via: 'device', device };
-    }
-  }
-  // 本机回环放行（CLI / 桌面端本地使用），远程必须携带设备密钥
-  if (isLoopback(req)) return { ok: true, via: 'loopback' };
-  return { ok: false };
-}
-
-function todayBeijing(): string {
-  return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
-}
-
-/** 北京时间某天 → UTC 时间字符串（SQLite created_at 存 UTC） */
-function utcDayStart(date: string): string {
-  const ts = Date.parse(date + 'T00:00:00+08:00');
-  if (!Number.isFinite(ts)) return '';
-  return new Date(ts).toISOString().slice(0, 19).replace('T', ' ');
 }
 
 function num(v: unknown, def = 0): number {
@@ -91,16 +67,25 @@ function num(v: unknown, def = 0): number {
   return Number.isFinite(n) ? n : def;
 }
 
+function clampPageSize(v: unknown, def = 50): number {
+  return Math.min(Math.max(num(v, def), 1), 200);
+}
+
 // ============== 路由 ==============
 
-export async function handleClientApi(req: IncomingMessage, res: ServerResponse, deps: ApiDeps): Promise<boolean> {
+export async function handleClientApi(
+  req: IncomingMessage,
+  res: ServerResponse,
+  deps: ApiDeps,
+  authIn?: AuthContext,
+): Promise<boolean> {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   const p = url.pathname;
   if (!p.startsWith('/api/') && !p.startsWith('/pair')) return false;
 
   const method = req.method || 'GET';
 
-  // 健康检查：免鉴权（配对页探测）
+  // 健康检查：免鉴权（配对页探测 / 负载均衡探活）
   if (p === '/api/health' && method === 'GET') {
     ok(res, {
       version: deps.version,
@@ -135,17 +120,17 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
     return true;
   }
 
-  const auth = authorize(req, deps);
+  const auth = authIn ?? authorizeHttp(req, deps.runtime.data.deviceStore);
   if (!auth.ok) {
-    json(res, 401, { ok: false, error: 'unauthorized：请先扫码配对，或使用设备密钥' });
+    json(res, 401, { ok: false, error: auth.reason || 'unauthorized' });
     return true;
   }
 
   // ---- 配对状态 / 解绑 ----
   if (p === '/api/pair/ticket' && method === 'POST') {
-    // 仅本机可签发（CLI hotwave pair），避免远程任意取票
-    if (auth.via !== 'loopback' && auth.via !== 'token') {
-      fail(res, 403, '仅允许在主机本机签发配对票据');
+    // 仅本机可签发（CLI hotwave pair）或管理员 Token，避免远程任意取票
+    if (auth.via !== 'loopback' && auth.via !== 'admin') {
+      fail(res, 403, '仅允许在主机本机或使用管理员 Token 签发配对票据');
       return true;
     }
     if (deps.runtime.data.deviceStore.hasActiveMobile()) {
@@ -177,21 +162,35 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
   }
   if (p === '/api/chat/history' && method === 'GET') {
     const agentId = url.searchParams.get('agentId') || 'main';
-    const messages = deps.agent.getHistory('main');
-    // APP 期望字段：id/content/role/agentId/createdAt
+    const limit = clampPageSize(url.searchParams.get('limit'), 50);
+    const beforeId = num(url.searchParams.get('before'), 0);
+    const date = (url.searchParams.get('date') || '').trim();
+    const beforeDate = (url.searchParams.get('beforeDate') || '').trim();
+    const startUtc = /^\d{4}-\d{2}-\d{2}$/.test(date) ? beijingDayStartUtc(date) : '';
+    let endUtc = '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(beforeDate)) endUtc = beijingDayStartUtc(beforeDate);
+    else if (startUtc) endUtc = beijingDayEndUtc(date);
+    const rows = deps.runtime.data.chatStore.historyPage({
+      agentId,
+      limit,
+      ...(beforeId > 0 ? { beforeId } : {}),
+      ...(startUtc ? { startUtc } : {}),
+      ...(endUtc ? { endUtc } : {}),
+    });
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(rows.length - limit) : rows;
     json(res, 200, {
-      messages: (messages || [])
-        .filter((m: any) => m && m.role && Array.isArray(m.content))
-        .map((m: any, i: number) => ({
-          id: String(i),
-          role: m.role,
-          agentId,
-          content: (m.content as any[])
-            .filter((c) => c && c.type === 'text')
-            .map((c) => c.text)
-            .join(''),
-          createdAt: new Date(m.timestamp || Date.now()).toISOString(),
+      messages: pageRows
+        .filter((row) => row.content.trim().length > 0)
+        .map((row) => ({
+          id: String(row.id),
+          role: row.role,
+          agentId: row.agent_id,
+          content: row.content,
+          createdAt: new Date(row.created_at.replace(' ', 'T') + 'Z').toISOString(),
         })),
+      hasMore,
+      pageSize: limit,
     });
     return true;
   }
@@ -218,18 +217,6 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
     req.on('close', () => clearInterval(t));
     return true;
   }
-  if (p === '/api/approvals' && method === 'GET') {
-    // APP 读取 payload.approvals
-    ok(res, { approvals: runtimeState.approvals });
-    return true;
-  }
-  if (p.startsWith('/api/approvals/') && method === 'POST') {
-    const id = p.slice('/api/approvals/'.length);
-    runtimeState.approvals = runtimeState.approvals.filter((a) => a.id !== id);
-    ok(res, { id });
-    return true;
-  }
-
   // ---- 监控 ----
   if (p === '/api/monitor/status' && method === 'GET') {
     const gw = deps.getGateway();
@@ -250,7 +237,8 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
     const r = await deps.callGateway('monitor.subscribe', {
       items: [{ id: type + '-' + symbol, symbol, type, interval: num(body?.interval, 3) }],
     });
-    r?.ok ? ok(res, r.payload) : fail(res, 400, r?.error?.message || 'subscribe failed');
+    if (r?.ok) ok(res, r.payload);
+    else fail(res, 400, r?.error?.message || 'subscribe failed');
     return true;
   }
   if (p === '/api/monitor/unsubscribe' && method === 'POST') {
@@ -263,7 +251,8 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
     }
     if (!ids.length) { fail(res, 400, 'symbol required'); return true; }
     const r = await deps.callGateway('monitor.unsubscribe', { itemIds: ids });
-    r?.ok ? ok(res, r.payload) : fail(res, 400, r?.error?.message || 'unsubscribe failed');
+    if (r?.ok) ok(res, r.payload);
+    else fail(res, 400, r?.error?.message || 'unsubscribe failed');
     return true;
   }
   if (p === '/api/monitor/search-stocks' && method === 'GET') {
@@ -312,7 +301,8 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
     const r = stock.path === 'stocks/search'
       ? await fetchMarketGet(stock.path, stock.query)
       : await fetchMarket(stock.path, stock.body);
-    r.ok ? ok(res, r.data) : fail(res, 502, r.error || '数据获取失败');
+    if (r.ok) ok(res, r.data);
+    else fail(res, 502, r.error || '数据获取失败');
     return true;
   }
 
@@ -327,29 +317,7 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
   }
   if (p === '/api/trades/stats' && method === 'GET') {
     const mode = (url.searchParams.get('mode') || 'paper') as 'paper' | 'live';
-    const rows = deps.runtime.data.tradeStore.listTrades(mode, 1, 200);
-    const buys = rows.filter((r) => r.bs_type === 'buy');
-    const sells = rows.filter((r) => r.bs_type === 'sell');
-    const winRate = sells.length ? Math.round((sells.filter((r) => r.pnl > 0).length / sells.length) * 1000) / 10 : 0;
-    const totalPnl = Math.round(sells.reduce((s, r) => s + (r.pnl || 0), 0) * 100) / 100;
-    const totalAmount = Math.round(rows.reduce((s, r) => s + (r.total || 0), 0) * 100) / 100;
-    const byStrategy = new Map<string, { count: number; pnl: number }>();
-    for (const r of rows) {
-      const k = r.strategy_tag || 'manual';
-      const cur = byStrategy.get(k) || { count: 0, pnl: 0 };
-      cur.count += 1;
-      cur.pnl += r.pnl || 0;
-      byStrategy.set(k, cur);
-    }
-    ok(res, {
-      totalCount: rows.length,
-      buyCount: buys.length,
-      sellCount: sells.length,
-      winRate,
-      totalPnl,
-      totalAmount,
-      byStrategy: [...byStrategy.entries()].map(([strategyTag, v]) => ({ strategyTag, count: v.count, pnl: Math.round(v.pnl * 100) / 100 })),
-    });
+    ok(res, deps.runtime.data.tradeStore.statsDetailed(mode));
     return true;
   }
   if (p === '/api/trades/status' && method === 'GET') {
@@ -370,14 +338,24 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
 
   // ---- 执行日志 / 心跳简报 / 自选 / 账户 ----
   if (p === '/api/execution-logs' && method === 'GET') {
-    const limit = num(url.searchParams.get('limit'), 50);
-    ok(res, { rows: deps.runtime.data.tradeStore.listExecutionLogs(limit) });
+    const page = Math.max(1, num(url.searchParams.get('page'), 1));
+    const pageSize = clampPageSize(url.searchParams.get('pageSize') ?? url.searchParams.get('limit'), 50);
+    const mode = url.searchParams.get('mode') || undefined;
+    ok(res, {
+      rows: deps.runtime.data.tradeStore.listExecutionLogsPage(page, pageSize, mode),
+      total: deps.runtime.data.tradeStore.countExecutionLogs(mode),
+      page,
+      pageSize,
+    });
     return true;
   }
   if (p === '/api/heartbeat-reports' && method === 'GET') {
-    const date = url.searchParams.get('date') || todayBeijing();
-    const start = utcDayStart(date);
-    const rows = deps.runtime.data.heartbeatStore.list(100).filter((r) => (start ? r.created_at >= start : true));
+    const date = url.searchParams.get('date') || beijingDateStr();
+    const start = beijingDayStartUtc(date);
+    const end = beijingDayEndUtc(date);
+    const rows = deps.runtime.data.heartbeatStore
+      .list(200)
+      .filter((r) => (!start || r.created_at >= start) && (!end || r.created_at < end));
     ok(res, { rows });
     return true;
   }
@@ -442,7 +420,8 @@ export async function handleClientApi(req: IncomingMessage, res: ServerResponse,
       size: num(url.searchParams.get('size'), 10),
       sortEnd: url.searchParams.get('sortEnd') || '',
     });
-    r.ok ? ok(res, r.data) : fail(res, 502, r.error || '资讯获取失败');
+    if (r.ok) ok(res, r.data);
+    else fail(res, 502, r.error || '资讯获取失败');
     return true;
   }
 
@@ -464,7 +443,14 @@ function stockRoute(p: string, url: URL): { path: string; body?: Record<string, 
       return { path: 'quote-batch', body: { symbols: raw.split(',').map((s) => s.trim()).filter(Boolean) } };
     }
     case '/api/stock/kline':
-      return { path: 'kline', body: { symbol, days: num(url.searchParams.get('limit'), 60) } };
+      return {
+        path: 'kline',
+        body: {
+          symbol,
+          days: num(url.searchParams.get('limit'), 60),
+          period: url.searchParams.get('period') || 'day',
+        },
+      };
     case '/api/stock/timeline':
       return { path: 'timeline', body: { symbol, range: url.searchParams.get('range') || '1d' } };
     case '/api/stock/trades':

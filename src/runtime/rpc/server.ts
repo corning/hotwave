@@ -8,12 +8,12 @@
  * 4. 心跳: 30s tick → 慢消费者检测
  */
 
-import http from "node:http";
 import path from "node:path";
 import fs from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, WebSocket } from "ws";
 import type { AgentLike } from "../contracts.js";
+import { checkOrigin } from "../auth.js";
 // session-key 模块已移除，内联判定
 function isHeartbeatSessionKey(key: string): boolean { return key.startsWith("_heartbeat"); }
 import {
@@ -26,6 +26,8 @@ import { handlers, type GwClient, type BroadcastFn, type HandlerContext } from "
 import { MonitorManager } from "./monitor-manager.js";
 import { NotificationRouter } from "./notification-router.js";
 import { currentTradingSession } from "./trading-session.js";
+import { beijingParts, isAshareTradingDay } from "../../common/market-time.js";
+import { envEnum, envInt, envList, envNumber, envString } from "../../common/config.js";
 import { startMonitorEngine, type MonitorEngine } from "./monitor-engine.js";
 import { resolveWorkspaceDir } from "../../common/paths.js";
 import { DEFAULT_MONITOR_INDICES } from "./protocol.js";
@@ -98,11 +100,9 @@ class LlmDecisionMutex {
 // ============== 类型 ==============
 
 export type GatewayServerOptions = {
-  port?: number;
-  token?: string;
   agent: AgentLike;
-  /** 已存在的 HTTP 服务：在其 /ws 路径提供 WebSocket（单端口） */
-  httpServer?: import("node:http").Server;
+  /** 运行时的 HTTP 服务：WebSocket 直接挂在其 /ws 路径 */
+  httpServer: import("node:http").Server;
   /** 挂载路径，默认 /ws */
   wsPath?: string;
   /** 设备密钥校验（扫码配对后由 APP/桌面端携带） */
@@ -172,7 +172,6 @@ function createBroadcaster(clients: Set<GwClient>): BroadcastFn {
 // ============== 启动服务 ==============
 
 export async function startGatewayServer(opts: GatewayServerOptions): Promise<GatewayServer> {
-  const requestedPort = opts.port ?? 18789;
   const clients = new Set<GwClient>();
   const nonces = new Map<string, string>();
   const broadcast = createBroadcaster(clients);
@@ -220,10 +219,7 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
   });
 
   // 注册默认监控指数；MONITOR_INDEX_LIST（逗号分隔）可覆盖，如 sh000001,sz399001,sz399006
-  const indexList = (process.env.MONITOR_INDEX_LIST || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const indexList = envList('MONITOR_INDEX_LIST');
   if (indexList.length) {
     monitorManager.subscribe(
       indexList.map((symbol) => ({ id: 'index-' + symbol.replace(/[^a-z0-9]/gi, ''), type: 'index' as const, symbol, interval: 3 })),
@@ -239,7 +235,6 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
     agent,
     broadcast,
     clients,
-    token: opts.token,
     nonces,
     startedAt,
     monitorManager,
@@ -251,11 +246,10 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
   const engineClient = { id: "monitor-engine", socket: null as unknown as GwClient["socket"], authed: true };
   const monitorEngine = startMonitorEngine({
     enabled: opts.monitor?.enabled ?? false,
-    intervalMs: Number(
-      process.env.MONITOR_INTERVAL_MS || (Number(process.env.MONITOR_INTERVAL || 5) * 1000),
-    ),
-    pricePct: Number(process.env.MONITOR_PRICE_PCT || 3.0),
-    volumeRatio: Number(process.env.MONITOR_VOLUME_RATIO || 2.0),
+    // 配置只认 MONITOR_INTERVAL（秒）；不再暴露毫秒级别名，避免双变量歧义
+    intervalMs: envNumber('MONITOR_INTERVAL', 5, { min: 0.1 }) * 1000,
+    pricePct: envNumber('MONITOR_PRICE_PCT', 3.0, { min: 0.01 }),
+    volumeRatio: envNumber('MONITOR_VOLUME_RATIO', 2.0, { min: 0.1 }),
     getItems: () => monitorManager.getItems(),
     raiseAlert: (alert) => monitorManager.raiseAlert(alert),
     session: () => currentTradingSession(),
@@ -267,14 +261,8 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
   });
   monitorManager.setRunning(monitorEngine.status().enabled);
 
-  // HTTP 服务
-  const httpServer = http.createServer((_req, res) => {
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ service: "hotwave-gateway", uptimeMs: Date.now() - startedAt }));
-  });
-
-  // WebSocket 服务
-  const wss = new WebSocketServer({ server: httpServer });
+  // WebSocket 服务：直接挂到运行时 HTTP 服务的 /ws（单端口，Tailscale 只需暴露 8791）
+  const embeddedWss = new WebSocketServer({ noServer: true });
 
   const attachConnectionHandler = (target: WebSocketServer) => target.on("connection", (socket) => {
     const connId = newId();
@@ -338,37 +326,30 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
     });
   });
 
-  attachConnectionHandler(wss);
+  attachConnectionHandler(embeddedWss);
 
-  // 同端口 /ws（单端口暴露：Tailscale serve 只需一个入口）
-  let embeddedWss: WebSocketServer | null = null;
-  if (opts.httpServer) {
-    embeddedWss = new WebSocketServer({ noServer: true });
-    attachConnectionHandler(embeddedWss);
-    const expected = opts.wsPath ?? "/ws";
-    opts.httpServer.on("upgrade", (req, socket, head) => {
-      let pathname = "";
-      try { pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname; } catch { return; }
-      if (pathname !== expected) return;
-      embeddedWss!.handleUpgrade(req, socket as any, head, (ws) => {
-        embeddedWss!.emit("connection", ws, req);
-      });
+  // 同端口 /ws：on upgrade 前校验 Origin，避免浏览器跨站 WebSocket 劫持
+  const expected = opts.wsPath ?? "/ws";
+  opts.httpServer.on("upgrade", (req, socket, head) => {
+    let pathname = "";
+    try { pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname; } catch { return; }
+    if (pathname !== expected) return;
+    if (!checkOrigin(req.headers.origin, req.headers.host, envString('HOTWAVE_PUBLIC_URL') || undefined)) {
+      try { socket.destroy(); } catch { /* ignore */ }
+      return;
+    }
+    embeddedWss.handleUpgrade(req, socket as any, head, (ws) => {
+      embeddedWss.emit("connection", ws, req);
     });
-  }
+  });
 
   // Tick 定时器（30s tick 广播，可丢弃）
   const tickTimer = setInterval(() => {
     broadcast("tick", { ts: Date.now() }, { dropIfSlow: true });
   }, TICK_INTERVAL_MS);
 
-  // 监听
-  await new Promise<void>((resolve, reject) => {
-    httpServer.on("error", reject);
-    const bindHost = process.env.HOTWAVE_GW_HOST || "127.0.0.1";
-  httpServer.listen(requestedPort, bindHost, () => resolve());
-  });
-  const address = httpServer.address() as AddressInfo | null;
-  const port = address?.port ?? requestedPort;
+  const address = opts.httpServer.address() as AddressInfo | null;
+  const port = address?.port ?? envInt('AGENT_RUNTIME_PORT', 8791, { min: 1, max: 65535 });
 
   // ============== NotificationRouter 初始化 ==============
 
@@ -411,18 +392,23 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
     // 注册 heartbeat 回调：读取 HEARTBEAT.md 内容，驱动 LLM 做市场分析
     // 盘中阶段额外注入 STRATEGY.md + 持仓快照，驱动 LLM 自动交易决策
     agent.startHeartbeat?.(async (content: string, reason: string) => {
-      const now = new Date();
-      const hour = now.getHours();
-      const minute = now.getMinutes();
+      const bj = beijingParts();
+      const hour = bj.hour;
+      const minute = bj.minute;
 
-      // 每天 09:00-09:10 盘前首次 heartbeat 清空 _heartbeat_ session，避免跨天累积（bug-263）。
-      // 曾 4 天累积 288k tokens 导致 LLM context 溢出；每日重置 + compaction 阈值降低双保险。
+      // 非交易日（周末/法定节假日）即使 session_change 也不做交易决策
+      if (!isAshareTradingDay()) {
+        console.log(`[heartbeat] 跳过：非 A 股交易日 ${bj.date}`);
+        return { text: undefined };
+      }
+
+      // 每天 09:00-09:10（北京时间）首次 heartbeat 清空 _heartbeat_ session，避免跨天累积（bug-263）。
       if (hour === 9 && minute < 10) {
         await agent.clearSession("_heartbeat_").catch(() => {});
         console.log("[heartbeat] 盘前清空 _heartbeat_ session（每日重置，bug-263）");
       }
 
-      // 根据时间段构造不同的分析提示
+      // 根据北京时间构造分析提示
       let phase = "";
       let inSession = false;
       if (hour < 9 || (hour === 9 && minute < 25)) {
@@ -439,36 +425,53 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
         phase = "盘后复盘";
       }
 
-      // 盘中：注入 STRATEGY.md，LLM 作为决策者自主买卖（strategy_tag=heartbeat）
+      // 盘中：有 STRATEGY.md 才注入交易决策；没有则只分析，禁止自动下单
       let tradeSection = "";
+      let hasStrategy = false;
       if (inSession) {
         let strategy = "";
         try {
           strategy = await fs.readFile(path.join(resolveWorkspaceDir(), "STRATEGY.md"), "utf8");
         } catch {
-          // STRATEGY.md 不存在则忽略
+          // STRATEGY.md 不存在
         }
-        const mode = process.env.TRADE_MODE === "live" ? "实盘" : "模拟盘";
-        tradeSection = `
+        hasStrategy = strategy.trim().length > 0;
+        const mode = envEnum("TRADE_MODE", ["paper", "live"] as const, "paper") === "live" ? "实盘" : "模拟盘";
+        if (hasStrategy) {
+          tradeSection = `
 
 【交易决策 · ${mode}】你是交易决策者（非仅分析）。按工作区 STRATEGY.md 策略执行：
 1. 调 trader_mode 自检交易模式与风控状态
 2. 调 trader_balance / trader_position 查当前资金与持仓
 3. 调 finance_kline 取关注标的（monitor 自选 + 持仓）行情与均线/技术指标
 4. 按 STRATEGY.md 买卖规则评估信号（止损/止盈/买入条件）
-5. 触发信号则调 trader_buy / trader_sell 下单（strategy_tag=heartbeat，模拟盘按真实资金纪律）
+5. 触发信号则调 trader_buy / trader_sell 下单（strategy_tag=heartbeat）
 6. 输出：各标的状态 + 已下/未下决策与理由 + 风险提示
 
-${strategy ? `--- STRATEGY.md ---\n${strategy}\n--- end ---` : "（未找到 STRATEGY.md，仅做行情分析）"}`;
+--- STRATEGY.md ---
+${strategy}
+--- end ---`;
+        } else {
+          tradeSection = `
+
+【仅行情分析 · 未配置 STRATEGY.md】不要调用 trader_buy / trader_sell / trader_cancel，也不要尝试任何自动下单。
+只输出：大盘/关注标的状态、异动与风险提示、以及"如需自动交易请先创建 STRATEGY.md"的建议。`;
+        }
       }
 
-      const heartbeatMessage = `【${phase} · ${now.toLocaleString("zh-CN", { hour12: false })}】
+      const heartbeatMessage = `【${phase} · ${bj.date} ${bj.hhmm} 北京时间】
 
 根据以下市场监控清单执行例行检查：
 
 ${content}${tradeSection}
 
-${inSession ? "盘中阶段：按上方 STRATEGY.md 策略自主决策买卖（trader_buy/trader_sell, strategy_tag=heartbeat）。不可仅回复\"正常\"--即使无新增信号也请简要说明各标的状态与决策。" : "请根据当前可知的市场信息，简要说明是否有需要关注的情况。"}`;
+${
+  inSession && hasStrategy
+    ? '盘中阶段：按上方 STRATEGY.md 策略自主决策买卖（trader_buy/trader_sell, strategy_tag=heartbeat）。不可仅回复"正常"--即使无新增信号也请简要说明各标的状态与决策。'
+    : inSession && !hasStrategy
+      ? '盘中阶段：未配置 STRATEGY.md，只做行情分析，严禁自动下单。'
+      : '请根据当前可知的市场信息，简要说明是否有需要关注的情况。'
+}`;
 
       // 最小间隔保护（bug-263）：非 session_change 触发且距上次 LLM < 5min 则跳过。
       // 放在 clearSession + heartbeatMessage 构造之后，确保盘前清空 session 不被 skip。
@@ -494,7 +497,7 @@ ${inSession ? "盘中阶段：按上方 STRATEGY.md 策略自主决策买卖（t
           timeoutMs: LLM_DECISION_TIMEOUT_MS,
           // 心跳要自查账户/持仓/多标的行情再决策，给 4 轮工具预算；
           // 超出后内核自动撤工具并要求结论，避免 6 轮全是工具调用 -> 空文本不落库
-          maxToolTurns: Number(process.env.HEARTBEAT_MAX_TOOL_TURNS || 4),
+          maxToolTurns: 4,
         });
         hbText = hbResult.text;
         const hbTriggerReason = hbMutex.contended
@@ -549,14 +552,12 @@ ${inSession ? "盘中阶段：按上方 STRATEGY.md 策略自主决策买卖（t
       restartExpectedMs: closeOpts?.restartExpectedMs ?? null,
     });
     monitorEngine.stop();
-    try { embeddedWss?.close(); } catch { /* ignore */ }
     clearInterval(tickTimer);
     for (const c of clients) {
       try { c.socket.close(1012, "service restart"); } catch { }
     }
     clients.clear();
-    wss.close();
-    httpServer.close();
+    try { embeddedWss.close(); } catch { /* ignore */ }
   };
 
   return { close, port, ctx, monitorManager, notificationRouter, monitorEngine, startedAt };

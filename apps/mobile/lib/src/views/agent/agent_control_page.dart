@@ -8,8 +8,9 @@ import 'package:tdesign_flutter/tdesign_flutter.dart';
 import 'package:hotwave_app/src/services/agent_control_service.dart';
 import 'package:hotwave_app/src/store/global/index.dart';
 
-/// Agent 控制台（P2）：状态卡 + 中断 + 重启 + 审批入口。
+/// Agent 控制台（P2）：状态卡 + 中断。
 /// 5s 轮询 agent/state；hotwave 离线时显示"未运行"。
+/// 审批中心已移除：量化交易时间敏感，不再需要人工审批。
 class AgentControlPage extends ConsumerStatefulWidget {
   const AgentControlPage({super.key});
 
@@ -55,11 +56,9 @@ class _AgentControlPageState extends ConsumerState<AgentControlPage> {
     switch (s) {
       case 'running':
         return '运行中';
-      case 'waiting_approval':
-        return '等待审批';
       case 'idle':
         return '空闲';
-      default:
+      default: // offline
         return 'Agent 未连接';
     }
   }
@@ -69,11 +68,9 @@ class _AgentControlPageState extends ConsumerState<AgentControlPage> {
     switch (s) {
       case 'running':
         return tc.success;
-      case 'waiting_approval':
-        return const Color(0xFFF5BA18);
       case 'idle':
         return tc.textSecondary;
-      default:
+      default: // offline
         return const Color(0xFFE34D59);
     }
   }
@@ -81,8 +78,6 @@ class _AgentControlPageState extends ConsumerState<AgentControlPage> {
   @override
   Widget build(BuildContext context) {
     final tc = ref.watch(themeColors);
-    final accent = ref.watch(brandColor);
-    final pending = (_state?['pendingApprovals'] ?? 0) as int;
 
     return Scaffold(
       backgroundColor: tc.surface,
@@ -130,7 +125,6 @@ class _AgentControlPageState extends ConsumerState<AgentControlPage> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                _kv(tc, '待审批', pending.toString()),
                 _kv(tc, '当前 run', (_state?['runId'] ?? '-').toString()),
                 _kv(tc, '会话', (_state?['sessionKey'] ?? 'main').toString()),
                 _kv(tc, '工具数', (_state?['tools'] ?? '-').toString()),
@@ -143,24 +137,9 @@ class _AgentControlPageState extends ConsumerState<AgentControlPage> {
             theme: TDButtonTheme.light,
             onTap: _busy ? null : _abort,
           ),
-          const SizedBox(height: 20),
-          Container(
-            decoration: BoxDecoration(color: tc.card, borderRadius: BorderRadius.circular(12)),
-            child: ListTile(
-              leading: Icon(Icons.verified_user_outlined, color: accent),
-              title: Text('审批中心', style: TextStyle(fontSize: 15, color: tc.textPrimary)),
-              subtitle: Text(
-                pending > 0 ? '有 $pending 项待处理' : '暂无待审批',
-                style: TextStyle(fontSize: 12, color: tc.textSecondary),
-              ),
-              trailing: Icon(Icons.chevron_right, color: tc.textTertiary),
-              onTap: () => context.push('/approvals'),
-            ),
-          ),
           const SizedBox(height: 16),
           Text(
-            '提示：进程生命周期由主机侧的 launchd / systemd 管理；'
-            '审批需设置 APPROVAL_MODE=guarded 才会触发。',
+            '提示：进程生命周期由主机侧的 launchd / systemd 管理。',
             style: TextStyle(fontSize: 11, color: tc.textTertiary, height: 1.6),
           ),
         ],

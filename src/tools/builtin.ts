@@ -240,12 +240,24 @@ export const execTool: Tool<{ command: string; timeout?: number }> = {
       const child = spawn("sh", ["-c", input.command], {
         cwd: ctx.workspaceDir,
         stdio: ["ignore", "pipe", "pipe"],
+        detached: process.platform !== "win32",
       });
 
-      // AbortSignal → 杀进程
-      const onAbort = () => {
-        try { child.kill(); } catch { /* ignore */ }
+      // AbortSignal → 杀进程组（shell 子进程也要一起停，避免 timeout 后继续跑）
+      let killTimer: ReturnType<typeof setTimeout> | null = null;
+      const killProcessGroup = () => {
+        try {
+          if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGTERM");
+          else child.kill("SIGTERM");
+        } catch { /* ignore */ }
+        killTimer = setTimeout(() => {
+          try {
+            if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGKILL");
+            else child.kill("SIGKILL");
+          } catch { /* ignore */ }
+        }, 1500);
       };
+      const onAbort = () => killProcessGroup();
       if (ctx.abortSignal?.aborted) {
         onAbort();
       } else if (ctx.abortSignal) {
@@ -253,9 +265,7 @@ export const execTool: Tool<{ command: string; timeout?: number }> = {
       }
 
       // 超时定时器
-      const timer = setTimeout(() => {
-        try { child.kill(); } catch { /* ignore */ }
-      }, timeout);
+      const timer = setTimeout(killProcessGroup, timeout);
 
       /**
        * 输出积累与截断
@@ -291,7 +301,11 @@ export const execTool: Tool<{ command: string; timeout?: number }> = {
       });
 
       clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
       ctx.abortSignal?.removeEventListener("abort", onAbort);
+      if (ctx.abortSignal?.aborted) {
+        return "错误: 工具调用已被取消（进程组已终止）";
+      }
 
       let result = stdout;
       if (stderr) result += `\n[STDERR]\n${stderr}`;
@@ -608,44 +622,6 @@ export const memorySaveTool: Tool<{
   },
 };
 
-// ============== 子代理工具 ==============
-
-/**
- * 子代理触发工具（最小版）
- *
- * 设计目标:
- * - 允许主代理将任务拆到后台子代理
- * - 子代理完成后由系统回传摘要（事件流）
- */
-export const sessionsSpawnTool: Tool<{
-  task: string;
-  label?: string;
-  cleanup?: "keep" | "delete";
-}> = {
-  name: "sessions_spawn",
-  description: "启动子代理执行后台任务，并回传摘要",
-  inputSchema: {
-    type: "object",
-    properties: {
-      task: { type: "string", description: "子代理任务描述" },
-      label: { type: "string", description: "可选标签" },
-      cleanup: { type: "string", description: "完成后是否清理会话: keep|delete" },
-    },
-    required: ["task"],
-  },
-  async execute(input, ctx) {
-    if (!ctx.spawnSubagent) {
-      return "子代理系统未启用";
-    }
-    const result = await ctx.spawnSubagent({
-      task: input.task,
-      label: input.label,
-      cleanup: input.cleanup,
-    });
-    return `子代理已启动: runId=${result.runId} sessionKey=${result.sessionKey}`;
-  },
-};
-
 // ============== 交易工具 ==============
 
 import { traderTools } from "./trader.js";
@@ -659,11 +635,10 @@ import { financeTools } from "./finance.js";
 /**
  * 所有内置工具
  *
- * 这 18 个工具覆盖了 Agent 的核心能力:
+ * 覆盖 Agent 的核心能力:
  * - 感知: read, list, grep
  * - 行动: write, edit, exec
  * - 记忆: memory_search, memory_get, memory_save
- * - 编排: sessions_spawn
  * - 交易: trader_login, trader_balance, trader_position, trader_buy, trader_sell, etc.
  * - 金融数据: finance_10jqka_hot, finance_eastmoney_hot, finance_f10_data, finance_index_data, finance_pankou_data
  */
@@ -677,7 +652,6 @@ export const builtinTools: Tool[] = [
   memorySearchTool,
   memoryGetTool,
   memorySaveTool,
-  sessionsSpawnTool,
   ...traderTools,
   ...financeTools,
 ];

@@ -17,19 +17,12 @@ export function createExecPlugin(tools: LegacyTool[], out?: any[], workspaceDir:
 
   return {
     name: 'exec-tools',
-    inject: ['tools', 'approvalPolicy'],
+    inject: ['tools'],
     async apply(ctx: any) {
       const registry = ctx.get('tools');
       const picked = tools.filter((t) => (HOTWAVE_EXEC_TOOLS as readonly string[]).includes(t.name));
       for (const tool of picked) {
         const def = adapt(tool, { timeoutMs: TIMEOUTS[tool.name] ?? DEFAULT_TIMEOUT, workspaceDir });
-        const original = def.execute;
-        def.execute = async (args: any, exec: any) => {
-          if (ctx.get('approvalPolicy').decide(tool.name) === 'ask') {
-            return { text: '需要人工审批：' + tool.name, pendingApproval: true };
-          }
-          return original(args, exec);
-        };
         registry.register(def);
         out?.push(def);
       }

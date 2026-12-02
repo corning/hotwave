@@ -5,11 +5,11 @@
  *   (params, client, ctx) → { ok, payload?, error? }
  */
 
-import { timingSafeEqual } from "node:crypto";
-import type { AgentLike } from "../contracts.js";
-import type { MiniAgentEvent } from "../events.js";
 import { linkifyStockMentions } from "../../common/stock-linkify.js";
 import { fetchMarketGet } from "../../data/market.js";
+import { isAdminToken } from "../auth.js";
+import type { AgentLike } from "../contracts.js";
+import type { MiniAgentEvent } from "../events.js";
 import {
   ErrorCodes, errorShape,
   PROTOCOL_VERSION, GATEWAY_METHODS, GATEWAY_EVENTS,
@@ -21,9 +21,6 @@ import { MonitorManager, type AlertCallback } from "./monitor-manager.js";
 import type { NotificationRouter, ChannelNotificationConfig } from "./notification-router.js";
 import { EastMoneyTrader } from "../../trader/eastmoney.js";
 import { TradeRouter } from "../../trader/router.js";
-
-import { approvalBridge } from "./control-bridge.js";
-import type { ApprovalDecision } from "../../common/tool-approval.js";
 
 // session_change 冷却（bug-263）：同一转换点 N min 内不重复触发 heartbeat，
 // 防 monitor_engine 边界抖动 + hotwave 端双保险。monitor_engine engine.py:586 已有 _last_session
@@ -49,7 +46,6 @@ export type HandlerContext = {
   agent: AgentLike;
   broadcast: BroadcastFn;
   clients: Set<GwClient>;
-  token?: string;
   nonces: Map<string, string>;
   startedAt: number;
   monitorManager: MonitorManager;
@@ -61,26 +57,26 @@ export type HandlerContext = {
 export type HandlerResult = { ok: boolean; payload?: unknown; error?: ErrorShape };
 export type Handler = (params: unknown, client: GwClient, ctx: HandlerContext) => Promise<HandlerResult>;
 
-// ============== 安全工具（timing-safe 比较） ==============
-
-/** 防计时攻击的字符串比较 */
-function safeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(Buffer.from(a), Buffer.from(b));
-}
-
 // ============== connect ==============
 
 const handleConnect: Handler = async (params, client, ctx) => {
   const p = params as { token?: string; nonce?: string } | undefined;
 
-  // 鉴权：设备密钥（扫码配对）优先，其次网关 Token
+  // 鉴权：设备密钥（扫码配对）或管理员 Token。两者都没有时 **拒绝**，
+  // 这是旧版本最危险的缺口：默认未设置 token 时任何客户端都能通过握手。
   const submitted = String(p?.token ?? "");
   const device = submitted && ctx.verifyDevice ? ctx.verifyDevice(submitted) : undefined;
-  if (!device && ctx.token) {
-    if (!submitted || !safeEqual(submitted, ctx.token)) {
-      return { ok: false, error: errorShape(ErrorCodes.UNAUTHORIZED, "invalid token") };
-    }
+  const admin = submitted ? isAdminToken(submitted) : false;
+  if (!device && !admin) {
+    return {
+      ok: false,
+      error: errorShape(
+        ErrorCodes.UNAUTHORIZED,
+        submitted
+          ? "invalid device secret or admin token"
+          : "token required: pair a device or set HOTWAVE_GW_TOKEN",
+      ),
+    };
   }
 
   // nonce 验证（challenge-response）
@@ -743,7 +739,7 @@ const handleTraderStatus: Handler = async () => {
   }
 };
 
-// ============== chat.abort / agent.state / approval.* (P2 控制面) ==============
+// ============== chat.abort / agent.state（控制面；审批已删除） ==============
 
 /**
  * 中断当前 run：手机端「停止」按钮。
@@ -769,36 +765,13 @@ const handleAgentState: Handler = async (params, _client, ctx) => {
   return {
     ok: true,
     payload: {
-      status: approvalBridge.size > 0 ? "waiting_approval" : active ? "running" : "idle",
+      status: active ? "running" : "idle",
       sessionKey,
       runId: active?.runId,
       startedAt: active?.startedAt,
-      pendingApprovals: approvalBridge.size,
       gatewayUptimeMs: Date.now() - ctx.startedAt,
     },
   };
-};
-
-/** 待审批列表 */
-const handleApprovalList: Handler = async () => {
-  return { ok: true, payload: { approvals: approvalBridge.list() } };
-};
-
-/** 远程审批决策：allow-once | allow-always | deny */
-const handleApprovalDecide: Handler = async (params) => {
-  const p = params as { requestId?: string; decision?: string } | undefined;
-  if (!p?.requestId) {
-    return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, "requestId required") };
-  }
-  const d = p.decision;
-  if (d !== "allow-once" && d !== "allow-always" && d !== "deny") {
-    return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, "decision must be allow-once | allow-always | deny") };
-  }
-  const handled = approvalBridge.decide(p.requestId, d as ApprovalDecision);
-  if (!handled) {
-    return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, "approval not found (expired or decided)") };
-  }
-  return { ok: true, payload: { requestId: p.requestId, decision: d } };
 };
 
 // ============== 方法注册表 ==============
@@ -811,8 +784,6 @@ export const handlers: Record<string, Handler> = {
   "sessions.reset": handleSessionsReset,
   "chat.abort": handleChatAbort,
   "agent.state": handleAgentState,
-  "approval.list": handleApprovalList,
-  "approval.decide": handleApprovalDecide,
   "health": handleHealth,
   "monitor.subscribe": handleMonitorSubscribe,
   "monitor.unsubscribe": handleMonitorUnsubscribe,

@@ -49,8 +49,8 @@ const channelName = args[0] ?? "telegram";
 
 function gatewayOpts(args: string[]) {
   return {
-    gatewayUrl: flag(args, "--gateway-url") ?? process.env.HOTWAVE_GW_URL ?? "ws://localhost:18789",
-    gatewayToken: flag(args, "--gateway-token") ?? process.env.HOTWAVE_GW_TOKEN,
+    gatewayUrl: flag(args, "--gateway-url") ?? `ws://127.0.0.1:${process.env.AGENT_RUNTIME_PORT || 8791}/ws`,
+    gatewayToken: flag(args, "--gateway-token") ?? process.env.HOTWAVE_GW_TOKEN ?? process.env.AGENT_RUNTIME_TOKEN,
   };
 }
 

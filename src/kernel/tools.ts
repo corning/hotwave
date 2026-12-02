@@ -143,13 +143,24 @@ export class ToolRegistry {
 
     const timeoutMs = opts.timeoutMs ?? def.timeoutMs;
     const controller = new AbortController();
+    const outer = exec.signal;
+    const onOuterAbort = () => {
+      try { controller.abort(); } catch { /* ignore */ }
+    };
+    if (outer?.aborted) onOuterAbort();
+    else outer?.addEventListener('abort', onOuterAbort, { once: true });
+
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    // 超时必须真正生效：与工具实现竞速，不能只依赖 AbortSignal（实现未必响应）
+    // 超时必须真正生效：与工具实现竞速，并在超时/外部取消时 abort 工具信号，
+    // 不能只 reject Promise（否则 exec 子进程 / 在飞的委托会继续跑）。
     const execPromise = def.execute(args, { ...exec, signal: controller.signal });
     const timeoutPromise = timeoutMs && timeoutMs > 0
       ? new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new ToolTimeoutError(name, timeoutMs)), timeoutMs);
+          timer = setTimeout(() => {
+            try { controller.abort(); } catch { /* ignore */ }
+            reject(new ToolTimeoutError(name, timeoutMs));
+          }, timeoutMs);
         })
       : null;
 
@@ -169,6 +180,7 @@ export class ToolRegistry {
       throw err;
     } finally {
       if (timer) clearTimeout(timer);
+      outer?.removeEventListener?.('abort', onOuterAbort);
     }
   }
 

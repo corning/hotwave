@@ -65,16 +65,18 @@ HotWave（热浪）是一个开源的单用户金融 Agent 运行时，面向 A 
 | 能力 | 说明 |
 |------|------|
 | 对话式投研 | HTTP/SSE 与 WebSocket chat，流式输出推理、工具状态与最终答复 |
-| 26 个内置工具 | 9 个行情、10 个交易、6 个文件/命令、1 个 OCR |
+| 29 个内置工具 | 9 个行情、10 个交易、6 个文件/命令、3 个长期记忆、1 个 OCR |
 | 内置行情源 | 腾讯 / 东方财富 / 同花顺直连，接口契约与原后端一致 |
 | 模拟盘 / 实盘 | 默认模拟盘；实盘需同时开启 TRADE_MODE=live 与 LIVE_TRADE_ENABLED=true |
 | 统一风控闸 | 交易时段、单笔金额、单票仓位；实盘另有 ST、涨跌停、限价、每日次数校验 |
 | 本地 SQLite | 交易/日志/简报/告警/自选/对话历史，支持一致性备份 |
 | 扫码配对 | 一次性票据 + 设备密钥，单手机约束，可随时解绑 |
 | 进程内监控 | 默认 5 秒轮询，涨跌幅/放量/涨跌停告警，60 秒同标的冷却 |
-| 心跳决策 | 默认 10 分钟唤醒，注入 HEARTBEAT.md 与 STRATEGY.md，由模型自主决策 |
+| 心跳决策 | 默认 10 分钟唤醒（北京时间、仅交易日），注入 HEARTBEAT.md/STRATEGY.md；无 STRATEGY.md 只分析不下单 |
 | 通知路由 | 心跳简报、监控告警、时段切换按渠道配置推送到 IM |
 | 多模型 | 基于 pi-ai，支持 Anthropic、OpenAI 及兼容端点 |
+| 上下文压缩 | 超预算时把早期消息摘要进 system prompt，最近消息原样保留 |
+| 长期记忆 | memory_search / memory_get / memory_save 接入 Agent，工作区文档注入系统提示 |
 | 验证码识别 | 本机 ddddocr，按需启动一次性 Python 进程 |
 
 ## 3. 系统架构
@@ -102,7 +104,7 @@ HotWave（热浪）是一个开源的单用户金融 Agent 运行时，面向 A 
 tailscale serve --bg --https=443 http://127.0.0.1:8791
 ```
 
-> 兼容保留 `:18789` 本机网关，供本机脚本/未来桌面端使用；手机端统一走 `8791/ws`。
+> HTTP、`/ws`、客户端 API 全部只走 `8791`。
 
 ### 3.2 模块分层
 
@@ -124,7 +126,11 @@ tailscale serve --bg --https=443 http://127.0.0.1:8791
 - [src/runtime/api.ts](src/runtime/api.ts)：APP/桌面客户端 API
 - [src/runtime/pairing.ts](src/runtime/pairing.ts)：扫码配对与单手机约束
 - [src/runtime/chat-sse.ts](src/runtime/chat-sse.ts)：对话 SSE
-- [src/trader/router.ts](src/trader/router.ts)：交易路由与风控闸
+- [src/runtime/auth.ts](src/runtime/auth.ts)：HTTP/WS 统一鉴权与反代识别
+- [src/runtime/prompt.ts](src/runtime/prompt.ts)：工作区文档注入系统提示
+- [src/kernel/compact.ts](src/kernel/compact.ts)：上下文裁剪/压缩
+- [src/common/market-time.ts](src/common/market-time.ts)：北京时间与交易日历
+- [src/trader/router.ts](src/trader/router.ts)：交易路由、写锁、风控与实盘对账
 
 ## 4. 目录结构
 
@@ -183,7 +189,8 @@ hotwave start
 ```
 [runtime] home=~/.hotwave workspace=...
 [runtime] listening http://127.0.0.1:8791
-[runtime] 内嵌网关 ws://127.0.0.1:8791/ws
+[runtime] WebSocket ws://127.0.0.1:8791/ws
+[runtime] 已生成 WebSocket 管理员 Token 并写入 ~/.hotwave/.env
 ```
 
 验证：
@@ -208,7 +215,8 @@ tailscale serve --bg --https=443 http://127.0.0.1:8791
 HOTWAVE_PUBLIC_URL=https://<你的机器>.tailnet.ts.net
 ```
 
-4. 生成二维码：
+4. 确认 Tailscale 反代请求仍需要鉴权：远程请求会带代理头，运行时不会按回环放行；管理员 Token 已自动生成到 `~/.hotwave/.env`。
+5. 生成二维码：
 
 ```bash
 hotwave pair
@@ -216,7 +224,7 @@ hotwave pair
 
 终端会打印配对二维码与链接（2 分钟有效、单次使用）。手机 APP 扫码后即完成绑定，**无需账号登录**。
 
-5. 管理设备：
+6. 管理设备：
 
 ```bash
 hotwave devices    # 查看已配对设备
@@ -241,19 +249,17 @@ hotwave unpair     # 解除配对（换机或设备丢失时使用）
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
 | HOTWAVE_PROVIDER | anthropic | anthropic / openai / google |
-| HOTWAVE_MODEL | deepseek-chat | 必须与 provider 匹配，建议显式设置 |
+| HOTWAVE_MODEL | **必填** | 模型 ID，必须与 provider 匹配；不提供猜测默认值 |
 | HOTWAVE_BASE_URL | 空 | 代理或兼容端点 |
-| ANTHROPIC_API_KEY / OPENAI_API_KEY | 空 | 运行时从二者之一读取 |
+| ANTHROPIC_API_KEY / OPENAI_API_KEY | 空 | 按 provider 选择：anthropic 用前者，openai/google 用后者 |
 | AGENT_SYSTEM_PROMPT | 内置 A 股分析师 | 覆盖系统提示 |
 | AGENT_MAX_TURNS | 6 | 单次 run 最大轮次 |
 | AGENT_MAX_TOKENS | 8192 | 单轮输出上限 |
 | AGENT_RUNTIME_HOST / PORT | 127.0.0.1 / 8791 | HTTP 与 /ws 监听地址 |
-| AGENT_RUNTIME_TOKEN | 空 | 本机管理 Token（手机用设备密钥） |
-| HOTWAVE_GW_PORT | 18789 | 兼容的本机网关端口 |
+| HOTWAVE_GW_TOKEN | 空 | 管理员 Token；留空时首次启动自动生成并写入 `~/.hotwave/.env`（`AGENT_RUNTIME_TOKEN` 仅旧部署兼容） |
 | HOTWAVE_PUBLIC_URL | 空 | 二维码中的主机地址（Tailscale 域名） |
 | HOTWAVE_HOME | ~/.hotwave | 数据根目录 |
 | AGENT_WORKSPACE | HOTWAVE_HOME/workspace | 工作区 |
-| TZ | 系统时区 | 建议 Asia/Shanghai |
 
 ### 6.3 行情数据源
 
@@ -271,7 +277,6 @@ hotwave unpair     # 解除配对（换机或设备丢失时使用）
 | MAX_ORDER_AMOUNT | 100000 | 单笔金额上限（元） |
 | LIVE_TRADE_SESSION_ONLY | true | 实盘仅交易时段 |
 | MAX_LIVE_ORDERS_PER_DAY | 20 | 实盘每日下单上限 |
-| APPROVAL_MODE | always-auto | guarded 时写类工具拦截 |
 
 ### 6.5 监控与心跳
 
@@ -285,7 +290,7 @@ hotwave unpair     # 解除配对（换机或设备丢失时使用）
 | MONITOR_QUOTE_SOURCE | auto | auto / direct / tencent |
 | HOTWAVE_HEARTBEAT | true | 值为 false 时关闭 |
 | HOTWAVE_HEARTBEAT_INTERVAL_MS | 600000 | 心跳间隔 |
-| HEARTBEAT_START / END | 09:00 / 15:20 | 活跃时段 |
+| HEARTBEAT_START / END | 09:00 / 15:20 | 北京时间活跃时段；非 A 股交易日自动跳过 |
 
 ### 6.6 IM 渠道与 OCR
 
@@ -306,13 +311,14 @@ OCR：`HOTWAVE_PYTHON` 指定解释器，`HOTWAVE_PIP_INDEX` 指定 pip 源。
 
 APP: 扫码 → POST /api/pair/redeem { ticket, deviceName, platform }
   → 返回 { deviceId, deviceSecret }
-  → APP 存 Keychain/Keystore，后续请求带 Authorization: Bearer <deviceSecret>
+  → APP 存 Keychain/Keystore（OHOS 无插件时降级本地存储），后续请求带 Authorization: Bearer <deviceSecret>
 ```
 
 - 票据 2 分钟有效、单次使用、失败 5 次锁定 10 分钟。
 - 设备密钥只存 SHA-256 哈希，可在主机 `hotwave devices` 查看。
 - 解绑立即失效；旧连接在下一请求被拒。
-- 本机回环请求（CLI/桌面端本地）可免鉴权；远程必须带设备密钥。
+- 免鉴权仅限“源地址回环 + 无代理转发头 + Host 为本机”的真回环；Tailscale serve 等反代请求必须携带设备密钥或管理员 Token。
+- 管理员 Token 首次启动自动生成，统一使用 `HOTWAVE_GW_TOKEN`；`AGENT_RUNTIME_TOKEN` 仅保留为旧部署兼容别名。
 
 ### 7.2 客户端接口
 
@@ -335,7 +341,7 @@ APP: 扫码 → POST /api/pair/redeem { ticket, deviceName, platform }
 | 配对 | POST /api/pair/ticket、POST /api/pair/redeem、GET /api/pair/status、POST /api/pair/unpair |
 
 成功响应统一为 `{ ok: true, payload }`；错误为 `{ ok: false, error }`。
-例外：`/api/chat/history` 返回顶层 `messages`，`/api/heartbeat-reports/unread` 返回顶层 `unread`，与 [apps/mobile](https://github.com/corning/hotwave/tree/main/apps/mobile) 客户端解析保持一致。
+例外：`/api/chat/history` 返回顶层 `messages` + `hasMore`（支持 `date`/`before`/`beforeDate` 分页），`/api/heartbeat-reports/unread` 返回顶层 `unread`，与手机端解析保持一致。
 
 ### 7.3 桌面端
 
@@ -352,11 +358,10 @@ APP: 扫码 → POST /api/pair/redeem { ticket, deviceName, platform }
 | POST | /chat/send | 对话 SSE（本机调试） |
 | POST | /chat/abort | 中断当前对话 |
 | GET/POST | /monitor/status、/monitor/subscribe 等 | 监控 |
-| GET/POST | /approvals | 本地审批 |
 
 ### 8.2 WebSocket /ws
 
-同一端口 `8791`，路径 `/ws`（另有 `18789` 兼容端口）。
+同一端口 `8791`，路径 `/ws`；没有第二个网关端口。
 
 握手：
 
@@ -364,8 +369,8 @@ APP: 扫码 → POST /api/pair/redeem { ticket, deviceName, platform }
 Server                                Client
   │◀──── WebSocket 连接 ────────────────│
   ├─ event: connect.challenge ─────────▶│ nonce
-  │◀──── req: connect ──────────────────┤ { token: deviceSecret, nonce }
-  ├─ 校验设备密钥 / 网关 Token           │
+  │◀──── req: connect ──────────────────┤ { token: deviceSecret | adminToken, nonce }
+  ├─ 无设备/无 Token 时拒绝             │
   ├─ res: HelloOk ─────────────────────▶│ protocol, methods, events, device
 ```
 
@@ -385,13 +390,15 @@ Server                                Client
 
 ## 9. 工具清单
 
-默认 26 个。DSH 插件可追加（默认 `dsh_` 前缀）。
+默认 29 个。DSH 插件可追加（默认 `dsh_` 前缀）。
 
 **行情（9）**：finance_kline、finance_pankou_data、finance_index_data、finance_f10_data、finance_10jqka_hot、finance_eastmoney_hot、market_anomaly、market_big_order、market_analysis。
 
 **交易（10）**：trader_login、trader_mode、trader_balance、trader_position、trader_entrust、trader_deal、trader_buy、trader_sell、trader_cancel、trader_stock_info。
 
 **文件/命令（6）**：read、write、edit、exec、list、grep。
+
+**记忆（3）**：memory_search、memory_get、memory_save（读取系统提示中注入的 MEMORY.md 索引，可检索/写入）。
 
 **OCR（1）**：ocr_captcha。
 
@@ -407,17 +414,20 @@ Server                                Client
 
 风控闸（TradeRouter）：
 
-- 交易时段（北京时间 09:25-11:30 / 13:00-15:00）
+- 交易日 + 北京时间 09:25-11:30 / 13:00-15:00（节假日按内嵌日历跳过）
 - 单笔金额上限、单票仓位上限
-- 实盘：ST/退市、涨跌停、必须限价、每日次数、可用持仓
+- 实盘：ST/退市、涨跌停、必须限价、每日次数（DB 持久化）、可用持仓
 - **0 元成交护栏**：行情不可用时直接拒单，不会以零成本建仓
+- 写操作（buy/sell/cancel/liquidate）在 `TradeRouter` 内串行，HTTP/WS/工具三条入口不再并发
+- 实盘下单捕获委托号落 pending，60 秒后台对账回写 filled/cancelled/rejected；超时先查当日委托，2 分钟内重复同参下单会被拦截
 
 交易记录、执行日志、心跳简报均写本地 SQLite；模拟盘重启时从 `trades` 表重放持仓与现金。
 
 ## 11. 监控、心跳与通知
 
 - 监控引擎随网关启动，5 秒轮询，涨跌幅/放量/涨跌停告警，60 秒同标的冷却，告警落 `monitor_alerts`。
-- 心跳默认 10 分钟一次，盘中注入 `STRATEGY.md`，结果推 IM 并写 `heartbeat_reports`。
+- 心跳默认 10 分钟一次，仅 A 股交易日北京时间活跃时段运行；盘中注入 `STRATEGY.md`，结果推 IM 并写 `heartbeat_reports`。
+- **未配置 `STRATEGY.md` 时，心跳提示词明确禁止自动下单，只做行情分析。**
 - 心跳与对话是两条独立 lane；心跳 LLM 调用串行，避免并发下单。
 - NotificationRouter 按渠道配置推送心跳/告警/时段切换。
 
@@ -469,7 +479,9 @@ flutter build apk --debug
 pnpm install
 pnpm build            # tsc
 pnpm dev              # tsx 跑源码
-pnpm test:offline     # 离线自测（不依赖任何外部服务）
+pnpm lint             # ESLint（src/test/scripts）
+pnpm test:unit        # Node test：鉴权/压缩/模拟盘/日历/Agent Loop
+pnpm test:offline     # 离线集成自测（不依赖任何外部服务）
 ```
 
 `test:offline` 覆盖：
@@ -482,6 +494,16 @@ pnpm test:offline     # 离线自测（不依赖任何外部服务）
 - 客户端 API：health、配对鉴权、交易、自选、历史
 - 数据库 VACUUM INTO 备份
 
+新增单测（`test/`）覆盖：
+
+- 鉴权矩阵（直连/反代头/外网 Host/设备密钥/管理员 Token/Origin）
+- 上下文压缩（LLM 摘要、降级、toolResult 边界）
+- 模拟盘负数/0/非整手/限价越界与 0 元护栏
+- 聊天 user+assistant 同一 runId 落库、分页
+- 北京时间/交易日历/节假日
+- Agent Loop 工具调用与 abort
+- 环境变量解析/启动校验（非法值 fail fast、provider/model 必填）
+
 ## 14. 排障
 
 | 现象 | 原因 | 处理 |
@@ -491,7 +513,9 @@ pnpm test:offline     # 离线自测（不依赖任何外部服务）
 | 扫码提示已配对 | 单手机约束 | 主机执行 `hotwave unpair` 后重新 `hotwave pair` |
 | 行情工具报数据获取失败 | 上游网络受限 | 检查主机能否访问 `qt.gtimg.cn` / `push2.eastmoney.com` |
 | 监控 lastSource=tencent | provider 取数失败，已回落 | 属正常兜底；持续出现再查网络 |
-| 心跳无简报 | 非活跃时段 / 上游失败 / 模型无输出 | `GET /state` 看 heartbeat 字段与日志 |
+| 心跳无简报 | 非交易日/非活跃时段 / 上游失败 / 模型无输出 | `GET /state` 看 heartbeat 字段与日志；非交易日属正常跳过 |
+| 远程 401 | Tailscale 反代或 Token 不匹配 | 携带设备密钥；或设置/读取 `HOTWAVE_GW_TOKEN`；确认没有把反代请求误当本机 |
+| WebSocket 连不上 | 未配对且未配置 Token | 首次启动会自动生成 `HOTWAVE_GW_TOKEN`，可从 `~/.hotwave/.env` 读取 |
 | 数据库被锁 | 非单实例或外部工具占用 | 关闭外部 SQLite 客户端；Hotwave 本身强制单实例 |
 | 换机后旧手机仍能连 | 未解绑 | `hotwave unpair`；旧密钥立即失效 |
 
@@ -507,10 +531,11 @@ curl http://127.0.0.1:8791/api/health
 ## 15. 安全与免责
 
 - 默认只监听 `127.0.0.1`；远程访问请通过 Tailscale，不要直接暴露公网。
-- 手机必须扫码配对；设备密钥存于系统钥匙串，主机只存哈希。
+- 手机必须扫码配对；设备密钥优先存 Keychain/Keystore，主机只存 SHA-256 哈希。
 - 默认模拟盘；实盘需 `TRADE_MODE=live` 与 `LIVE_TRADE_ENABLED=true`。
-- `~/.hotwave` 含账户与交易数据，权限 600；不要把 `.env`、数据库、工作区提交到 Git。
-- 默认 `APPROVAL_MODE=always-auto`，写类工具不产生人工确认；真正的实盘边界是交易模式与风控开关。
+- 默认只监听回环，且只对“真回环”免鉴权；Tailscale serve 反代请求仍要求设备密钥/Token。管理员 Token 首次启动自动生成。
+- 写操作不再有人工审批：量化交易时间敏感，风险通过交易模式、风控参数与启动前知悉来管理。
+- `~/.hotwave` 含账户与交易数据（`.env`/数据库 600，目录 700）；不要把 `.env`、数据库、工作区提交到 Git。
 - 模型可能判断错误，行情也可能异常；任何自动交易都建议先模拟盘验证。
 - 本项目不构成投资建议，不承诺收益。
 

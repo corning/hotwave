@@ -14,6 +14,7 @@
 import { fetchMarket } from '../../data/market.js';
 import type { MonitorAlert, MonitorItem } from './protocol.js';
 import { currentTradingSession } from './trading-session.js';
+import { envEnum } from '../../common/config.js';
 
 export type Quote = {
   symbol: string;
@@ -156,7 +157,7 @@ async function quotesFromTencent(symbols: string[]): Promise<Map<string, Quote>>
  */
 export async function fetchQuotes(symbols: string[]): Promise<QuoteResult> {
   if (!symbols.length) return { quotes: new Map(), source: 'none' };
-  const mode = (process.env.MONITOR_QUOTE_SOURCE || 'auto').toLowerCase();
+  const mode = envEnum('MONITOR_QUOTE_SOURCE', ['auto', 'direct', 'tencent'] as const, 'auto');
   if (mode === 'tencent') {
     return { quotes: await quotesFromTencent(symbols), source: 'tencent' };
   }
@@ -166,7 +167,7 @@ export async function fetchQuotes(symbols: string[]): Promise<QuoteResult> {
   } catch {
     /* 回落腾讯 */
   }
-  if (mode === 'direct' || mode === 'server') return { quotes: new Map(), source: 'none' };
+  if (mode === 'direct') return { quotes: new Map(), source: 'none' };
   return { quotes: await quotesFromTencent(symbols), source: 'tencent' };
 }
 
@@ -301,7 +302,7 @@ export function startMonitorEngine(deps: MonitorEngineDeps): MonitorEngine {
   if (status.enabled) {
     void poll();
     log('[monitor] 内置引擎已启动：每 ' + intervalMs + 'ms 轮询（行情源 ' +
-      (process.env.MONITOR_QUOTE_SOURCE || 'auto') + '）');
+      envEnum('MONITOR_QUOTE_SOURCE', ['auto', 'direct', 'tencent'] as const, 'auto') + '）');
   } else {
     log('[monitor] 内置引擎未启用（MONITOR_ENABLED=false）');
   }

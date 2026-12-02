@@ -95,7 +95,9 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   run_id TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_agent_run ON chat_messages(agent_id, run_id) WHERE run_id IS NOT NULL;
+-- 同一 run 允许 user + assistant 两条记录：旧索引 (agent_id, run_id) 会让 assistant
+-- 插入静默失败，导致重启后只剩用户问题。这里改为含 role 的唯一索引（见迁移 1）。
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_agent_run_role ON chat_messages(agent_id, run_id, role) WHERE run_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_chat_agent_created ON chat_messages(agent_id, created_at);
 
 CREATE TABLE IF NOT EXISTS devices (
@@ -120,6 +122,33 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 `;
 
+/** 版本化迁移：JetBrains 风格整数版本，便于以后加字段/改索引 */
+type Migration = { version: number; name: string; apply: (database: DB) => void };
+
+const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    name: 'chat-messages-allow-user-and-assistant-same-run',
+    apply(database) {
+      database.exec('DROP INDEX IF EXISTS idx_chat_agent_run');
+      database.exec(
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_agent_run_role ' +
+          'ON chat_messages(agent_id, run_id, role) WHERE run_id IS NOT NULL',
+      );
+    },
+  },
+];
+
+function migrate(database: DB): void {
+  const current = Number(database.pragma('user_version', { simple: true }) || 0);
+  for (const migration of MIGRATIONS) {
+    if (migration.version <= current) continue;
+    migration.apply(database);
+    database.pragma(`user_version = ${migration.version}`);
+    console.log(`[db] migration ${migration.version} applied: ${migration.name}`);
+  }
+}
+
 /** 数据库文件路径（HOTWAVE_HOME/data/hotwave.db） */
 export function databaseFile(): string {
   return path.join(hotwavePaths().data, 'hotwave.db');
@@ -136,6 +165,7 @@ export function openDatabase(file = databaseFile()): DB {
   db.pragma('busy_timeout = 5000');
   db.pragma('foreign_keys = OFF');
   db.exec(SCHEMA);
+  migrate(db);
   try {
     fs.chmodSync(file, 0o600);
   } catch {

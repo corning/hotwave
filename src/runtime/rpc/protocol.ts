@@ -95,7 +95,6 @@ export const GATEWAY_METHODS = [
   "chat.abort",
   "sessions.list", "sessions.reset", "health",
   "agent.state",
-  "approval.list", "approval.decide",
   "monitor.subscribe", "monitor.unsubscribe",
   "monitor.status", "monitor.instruct",
   "monitor.search_stocks",
@@ -109,7 +108,6 @@ export const GATEWAY_METHODS = [
 export const GATEWAY_EVENTS = [
   "connect.challenge", "tick", "agent", "chat", "shutdown",
   "monitor.alert", "monitor.tick", "monitor.status_change",
-  "approval.request", "approval.resolved",
 ] as const;
 
 export function newId(): string {

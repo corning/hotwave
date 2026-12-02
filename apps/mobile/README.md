@@ -2,7 +2,7 @@
 
 > 本目录是 [HotWave 主仓](../../README.md) 的可选客户端。核心运行时在仓库根目录，可独立运行。
 
-单用户 HotWave 的手机客户端：行情/资讯、AI 对话、简报、模拟盘，以及 Agent 状态与审批中心。
+单用户 HotWave 的手机客户端：行情/资讯、AI 对话、简报、模拟盘，以及 Agent 状态（无人工审批）。
 **没有账号体系**：首次使用通过扫码与主机配对，后续所有请求携带设备密钥。
 
 ## 定位
@@ -70,7 +70,6 @@ APP：/connect 扫码（或粘贴链接）
 | `/chat` | AI 对话 | SSE 流式；流式中发送键变「停止」 |
 | `/heartbeat` | 简报中心 | 未读红点 |
 | `/agent` | Agent 状态 | 状态卡 + 中断（进程由主机 launchd/systemd 管理） |
-| `/approvals` | 审批中心 | 待审批列表 + 拒绝/本次允许/总是允许 |
 | `/trades` `/trades/analysis` | 交易记录/分析 | 模拟盘为主 |
 | `/execution-logs` | 执行日志 | 交易/风控/告警留痕 |
 | `/monitor` | 监控告警 | SSE 订阅 |
@@ -81,7 +80,7 @@ APP：/connect 扫码（或粘贴链接）
 
 ## 接口约定（与 HotWave 运行时）
 
-- 认证：`Authorization: Bearer <deviceSecret>`；401 → 清配对并跳 `/connect`。
+- 认证：`Authorization: Bearer <deviceSecret>`；设备密钥优先存 Keychain/Keystore（OHOS 无插件时降级本地存储）；401 → 清配对并跳 `/connect`。
 - 成功：`{ ok: true, payload }`；失败：`{ ok: false, error }`。
 - 例外：`/api/chat/history` 返回顶层 `messages`；`/api/heartbeat-reports/unread` 返回顶层 `unread`。
 - 对话：`POST /api/chat/send`（SSE：`delta / reasoning_delta / thinking / thinking_done / final / done`）。

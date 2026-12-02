@@ -33,6 +33,9 @@ function toProp(node: any, required: boolean): any {
   const base: any = {};
   if (node?.description) base.description = node.description;
   if (node?.enum) base.enum = node.enum;
+  for (const key of ['minimum', 'maximum', 'multipleOf', 'minLength', 'maxLength', 'pattern']) {
+    if (node?.[key] !== undefined) base[key] = node[key];
+  }
   switch (node?.type) {
     case 'string': base.type = 'string'; break;
     case 'integer': base.type = 'integer'; break;

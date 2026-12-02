@@ -1,9 +1,10 @@
 import 'dart:developer' as developer;
 
 import 'package:dio/dio.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:hotwave_app/src/config/api.dart';
 import 'package:hotwave_app/src/utils/device_info.dart';
+import 'package:hotwave_app/src/utils/secure_store.dart';
 
 class HttpUtil {
   static HttpUtil? _instance;
@@ -15,10 +16,13 @@ class HttpUtil {
   /// 在 onError 拦截到 401 时调用。
   static void Function()? onAuthExpired;
 
-  /// 应用启动时调用，预加载设备密钥到缓存 + 设备信息注入
+  /// 应用启动时调用，预加载设备密钥到缓存 + 设备信息注入。
+  /// 密钥从 SecureStore 读取（OHOS 等无安全存储插件时自动降级 SharedPreferences）。
   static Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    _cachedToken = prefs.getString('DEVICE_SECRET');
+    final secret = await SecureStore.read(SecureStore.deviceSecretKey);
+    if (secret != null && secret.isNotEmpty) {
+      _cachedToken = secret;
+    }
     // 确保 device_id 已生成并持久化（设备头注入前提）
     await DeviceInfo.ensureInitialized();
     if (_instance != null) {
@@ -86,7 +90,11 @@ class HttpUtil {
       responseType: ResponseType.json,
     );
     dio = Dio(options);
-    dio?.interceptors.add(LogInterceptor());
+    // 仅 debug 包打印请求日志；release 包不注册 LogInterceptor，
+    // 且 requestHeader: false 确保 Authorization（设备密钥）不被打印。
+    if (kDebugMode) {
+      dio?.interceptors.add(LogInterceptor(requestHeader: false));
+    }
     dio?.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) {
         return handler.next(options);

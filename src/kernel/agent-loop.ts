@@ -146,6 +146,13 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
 
     toolTurns++;
     for (const call of toolCalls) {
+      if (opts.signal?.aborted) {
+        messages.push({
+          role: 'toolResult', toolCallId: call.id, toolName: call.name,
+          content: [{ type: 'text', text: '工具调用已取消' }], isError: true, timestamp: Date.now(),
+        });
+        break;
+      }
       toolCallCount++;
       opts.onEvent({ type: 'tool_start', id: call.id, name: call.name, args: call.args });
 
@@ -182,7 +189,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
   // 收尾兜底：轮次用尽仍无文本（典型：心跳/长链路把 6 轮全用在工具调用）
   // 以前这里直接返回 text=''，上层判定"无输出"不落库 -> 表现为"心跳只跑了一次"。
   // 现在再要一次「不带工具」的结论，保证一定有可读文本。
-  if (!finalText.trim()) {
+  if (!finalText.trim() && !opts.signal?.aborted) {
     try {
       messages.push({
         role: 'user',

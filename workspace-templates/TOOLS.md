@@ -31,6 +31,11 @@
 | trader_cancel | 撤单（实盘有效） |
 | trader_stock_info | 股票名称、涨跌停价等 |
 
+## 记忆
+
+memory_search（检索长期记忆）、memory_get（按 ID 读取全文）、memory_save（写入重要偏好/决策）。
+工作区 `AGENTS.md` / `SOUL.md` / `USER.md` / `MEMORY.md` / `STRATEGY.md` 会自动注入系统提示；无 `STRATEGY.md` 时心跳只分析不下单。
+
 ## 文件与命令
 
 read、write、edit、exec、list、grep。路径限制在工作区内；exec 以工作区为 cwd。

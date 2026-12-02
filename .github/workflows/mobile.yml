@@ -1,12 +1,22 @@
-name: mobile (manual)
+name: mobile (push/PR)
 
-# 手机端依赖鸿蒙分支 Flutter（oh-3.22.0）与 gitee 上的 OHOS fork 插件。
-# 标准 GitHub Runner 暂无该工具链，故先保留为手动触发；接入自建 Runner 后再启用 push 触发。
+# 手机端正式构建依赖鸿蒙分支 Flutter（oh-3.22.0）与 gitee 上的 OHOS fork 插件，
+# 标准 GitHub Runner 暂不具备该工具链；但 pub get / analyze / test 是纯 Dart
+# 与依赖解析检查，可在 stable 3.22.1 上运行（本 workflow 不构建 APK）。
+# 若 OHOS 依赖导致标准 SDK 无法解析，再对失败步骤加 continue-on-error 并注明原因。
 on:
+  push:
+    paths:
+      - 'apps/mobile/**'
+      - '.github/workflows/mobile.yml'
+  pull_request:
+    paths:
+      - 'apps/mobile/**'
+      - '.github/workflows/mobile.yml'
   workflow_dispatch:
 
 jobs:
-  analyze:
+  analyze-test:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -17,5 +27,10 @@ jobs:
         with:
           flutter-version: '3.22.1'
           channel: stable
-      - run: flutter pub get
-      - run: flutter analyze
+          cache: true
+      - name: flutter pub get
+        run: flutter pub get
+      - name: flutter analyze
+        run: flutter analyze
+      - name: flutter test
+        run: flutter test

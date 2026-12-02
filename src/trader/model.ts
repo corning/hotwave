@@ -77,6 +77,9 @@ export class Entrust {
      * @param stockCode 股票代码
      * @param stockName 股票名称
      * @param cost 费用
+     * @param market 市场（东财原始字段，撤单必须复用）
+     * @param mmlb 买卖类别原始码（0B/0S，撤单必须复用）
+     * @param entrustDate 委托日期（YYYYMMDD，撤单必须复用）
      */
     constructor(
         public entrustNo: string,
@@ -87,18 +90,20 @@ export class Entrust {
         public entrustStatus: string,
         public stockCode: string,
         public stockName: string,
-        public cost: number = 0
+        public cost: number = 0,
+        public market: string = '',
+        public mmlb: string = '',
+        public entrustDate: string = ''
     ) {}
 }
 
 export class PerTrade {
     /**
-     * 交易费用
-     * 买入时佣金万分之三，卖出时佣金万分之三加千分之一印花税, 每笔交易佣金最低扣5块钱
+     * 交易费用（A 股 2023-08 后：印花税卖出 0.05%，佣金约万 3，最低 5 元；过户费忽略）
      */
-    static readonly closeTax: number = 0.001;
+    static readonly closeTax: number = 0.0005;
     static readonly buyCost: number = 0.0003;
-    static readonly sellCost: number = 0.0004;
+    static readonly sellCost: number = 0.0003;
     static readonly minCost: number = 5;
 }
 

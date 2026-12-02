@@ -20,20 +20,24 @@ export async function streamChat(
   content: string,
   sessionKey = 'main',
 ): Promise<void> {
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream; charset=utf-8',
-    'Cache-Control': 'no-cache, no-transform',
-    Connection: 'keep-alive',
-    'X-Accel-Buffering': 'no',
-  });
+  if (!res.headersSent) {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+  }
 
   const hb = setInterval(() => { try { res.write(heartbeatFrame()); } catch { /* ignore */ } }, 15_000);
   const messageId = Date.now();
   const t0 = Date.now();
   let closed = false;
+  let finished = false;
   res.on('close', () => {
     closed = true;
-    runtimeState.abort();
+    // 只有本次 run 尚未结束（客户端中途断开）才中断；正常结束时 close 事件可能晚于下一次 run
+    if (!finished) runtimeState.abort();
   });
 
   const write = (line: string) => {
@@ -41,6 +45,7 @@ export async function streamChat(
     try { res.write(line); } catch { /* client gone */ }
   };
 
+  let errorSent = false;
   try {
     const result = await agent.run(sessionKey, content, {
       onEvent: (e: any) => {
@@ -58,14 +63,16 @@ export async function streamChat(
             write(frame('thinking_done', { tool: e.toolName, isError: !!e.isError }));
             break;
           case 'agent_error':
+            errorSent = true;
             write(frame('error', { message: e.error }));
+            write(doneFrame(messageId));
             break;
           default:
             break;
         }
       },
     });
-    if (!closed) {
+    if (!closed && !errorSent) {
       write(frame('final', { content: result.text }));
       write(doneFrame(messageId));
     }
@@ -73,9 +80,12 @@ export async function streamChat(
   } catch (e) {
     const message = (e as Error).message;
     console.error('[runtime] chat 失败:', message);
-    write(frame('error', { message }));
-    write(doneFrame(messageId));
+    if (!errorSent) {
+      write(frame('error', { message }));
+      write(doneFrame(messageId));
+    }
   } finally {
+    finished = true;
     clearInterval(hb);
     try { res.end(); } catch { /* ignore */ }
   }

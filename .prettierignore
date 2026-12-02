@@ -1,0 +1,6 @@
+dist/
+node_modules/
+apps/mobile/build/
+apps/mobile/.dart_tool/
+workspace/
+*.md

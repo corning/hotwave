@@ -1,6 +1,11 @@
 /**
- * 模型描述：沿用 hotwave 现有 .env（provider/model/baseUrl/key）
+ * 模型描述：provider / model / baseUrl 全部来自现有 .env。
+ *
+ * 不提供“猜”的模型默认值：旧默认组合 anthropic + deepseek-chat 本身不合法，
+ * 反而会把错误推迟到第一次请求。HOTWAVE_MODEL 现在必填，启动时 fail fast。
  */
+import { envEnum, envInt, envRequired, envString } from '../common/config.js';
+
 const API_FOR_PROVIDER: Record<string, string> = {
   anthropic: 'anthropic-messages',
   openai: 'openai-completions',
@@ -8,9 +13,9 @@ const API_FOR_PROVIDER: Record<string, string> = {
 };
 
 export function buildModel() {
-  const provider = process.env.HOTWAVE_PROVIDER || 'anthropic';
-  const modelId = process.env.HOTWAVE_MODEL || 'deepseek-chat';
-  const baseUrl = process.env.HOTWAVE_BASE_URL || '';
+  const provider = envEnum('HOTWAVE_PROVIDER', ['anthropic', 'openai', 'google'] as const, 'anthropic');
+  const modelId = envRequired('HOTWAVE_MODEL', '模型 ID，例如 deepseek-chat / claude-sonnet-4');
+  const baseUrl = envString('HOTWAVE_BASE_URL');
   return {
     id: modelId,
     name: modelId,
@@ -21,7 +26,7 @@ export function buildModel() {
     input: ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: 200_000,
-    maxTokens: Number(process.env.AGENT_MAX_TOKENS || 8192),
+    maxTokens: envInt('AGENT_MAX_TOKENS', 8192, { min: 1 }),
     headers: {
       'User-Agent': null,
       'X-Stainless-Lang': null,

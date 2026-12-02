@@ -11,6 +11,9 @@
 import { Balance, Position, Entrust, Deal, PerTrade } from './model.js';
 import type { ITrader, TradeResult } from './it.js';
 import { fetchMarket } from '../data/market.js';
+import { normalizeStockSymbol, pureStockCode } from '../data/providers/direct/stock-symbol.js';
+import { beijingDateFromUtc, beijingDateStr } from '../common/market-time.js';
+import { envNumber } from '../common/config.js';
 
 interface PaperPosition {
   stockCode: string;
@@ -29,7 +32,7 @@ export class PaperTrader implements ITrader {
   private deals: Deal[] = [];
 
   constructor(initialCash?: number) {
-    this.initialCash = initialCash ?? (Number(process.env.PAPER_INITIAL_CASH) || 1_000_000);
+    this.initialCash = initialCash ?? envNumber('PAPER_INITIAL_CASH', 1_000_000, { min: 1 });
     this.cash = this.initialCash;
     console.log(`[PaperTrader] 初始化模拟盘，初始资金 ${this.initialCash}`);
   }
@@ -44,10 +47,12 @@ export class PaperTrader implements ITrader {
     this.entrusts = [];
     this.deals = [];
     for (const r of records) {
+      const day = beijingDateFromUtc(r.createdAt);
+      const code = normalizeStockSymbol(r.stockCode);
       if (r.bsType === 'buy') {
-        this.applyBuy(r.stockCode, r.stockName, r.price, r.amount, r.cost, r.createdAt.slice(0, 10));
+        this.applyBuy(code, r.stockName, r.price, r.amount, r.cost, day);
       } else {
-        this.applySell(r.stockCode, r.stockName, r.price, r.amount, r.cost, r.createdAt.slice(0, 10));
+        this.applySell(code, r.stockName, r.price, r.amount, r.cost, day);
       }
     }
     console.log(`[PaperTrader] 重放 ${records.length} 笔记录，现金 ${this.cash.toFixed(2)}，持仓 ${this.positions.size} 只`);
@@ -96,49 +101,69 @@ export class PaperTrader implements ITrader {
   }
 
   async buy(stockCode: string, price: number, amount: number): Promise<TradeResult> {
-    const today = this.todayStr();
-    const name = await this.fetchName(stockCode);
-    const fillPrice = price > 0 ? price : await this.getQuotePrice(stockCode);
-    // 行情不可用时 getQuotePrice 返回 0：禁止 0 元成交（否则会以零成本建仓）
-    if (!Number.isFinite(fillPrice) || fillPrice <= 0) {
-      console.warn('[PaperTrader] 买入被拒：无法获取有效行情 ' + stockCode);
-      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0 };
+    const code = normalizeStockSymbol(stockCode);
+    if (!/^(sh|sz|bj)\d{6}$/.test(code)) {
+      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0, reason: '非法股票代码: ' + stockCode };
     }
+    if (!Number.isInteger(amount) || amount <= 0 || amount % 100 !== 0) {
+      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0, reason: '买入数量必须是 100 的正整数倍' };
+    }
+    const today = this.todayStr();
+    const name = await this.fetchName(code);
+    const last = await this.getQuotePrice(code);
+    // 行情不可用时 getQuotePrice 返回 0：禁止 0 元成交（否则会以零成本建仓）
+    if (!Number.isFinite(last) || last <= 0) {
+      console.warn('[PaperTrader] 买入被拒：无法获取有效行情 ' + code);
+      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0, reason: '无法获取有效行情，禁止 0 元成交' };
+    }
+    // 模拟盘按"市价 + 限价保护"撮合：限价低于现价的买单不成交，成交价取更优的现价
+    if (price > 0 && price + 0.001 < last) {
+      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0, reason: `限价 ${price} 低于现价 ${last}，模拟盘不成交` };
+    }
+    const fillPrice = last;
     const cost = this.calcCost(amount, fillPrice, 'B');
     const total = fillPrice * amount + cost;
     if (total > this.cash) {
-      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0 };
+      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0, reason: '可用资金不足' };
     }
-    this.applyBuy(stockCode, name, fillPrice, amount, cost, today);
+    this.applyBuy(code, name, fillPrice, amount, cost, today);
     const entrustNo = `P${Date.now()}`;
-    this.recordEntrust(entrustNo, 'B', amount, fillPrice, stockCode, name, cost);
-    this.recordDeal(entrustNo, 'B', amount, fillPrice, stockCode, name);
+    this.recordEntrust(entrustNo, 'B', amount, fillPrice, code, name, cost);
+    this.recordDeal(entrustNo, 'B', amount, fillPrice, code, name);
     return { entrustNo, status: 'filled', fillPrice, cost, stockName: name };
   }
 
   async sell(stockCode: string, price: number, amount: number): Promise<TradeResult> {
+    const code = normalizeStockSymbol(stockCode);
     const today = this.todayStr();
     // 卖出前先释放 T+1：跨日持仓须恢复 available 才能卖出，否则 available 卡在 0 永远拒单
     this.releaseT1();
-    const pos = this.positions.get(stockCode);
+    const pos = this.positions.get(code);
     if (!pos || pos.available < amount) {
-      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0 };
+      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0, reason: '持仓不足或受 T+1 限制' };
+    }
+    if (!Number.isInteger(amount) || amount <= 0) {
+      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0, reason: '卖出数量必须为正整数' };
     }
     const name = pos.stockName;
-    const fillPrice = price > 0 ? price : await this.getQuotePrice(stockCode);
-    if (!Number.isFinite(fillPrice) || fillPrice <= 0) {
-      console.warn('[PaperTrader] 卖出被拒：无法获取有效行情 ' + stockCode);
-      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0 };
+    const last = await this.getQuotePrice(code);
+    if (!Number.isFinite(last) || last <= 0) {
+      console.warn('[PaperTrader] 卖出被拒：无法获取有效行情 ' + code);
+      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0, reason: '无法获取有效行情，禁止 0 元成交' };
     }
+    if (price > 0 && price - 0.001 > last) {
+      return { entrustNo: '', status: 'rejected', fillPrice: 0, cost: 0, reason: `限价 ${price} 高于现价 ${last}，模拟盘不成交` };
+    }
+    const fillPrice = last;
     const cost = this.calcCost(amount, fillPrice, 'S');
     // 必须在 applySell 之前算 pnl：applySell 会扣减/删除持仓，之后再取 costPrice 会拿到 0
     // pnl = (卖价 - 含买入手续费的持仓成本) × 数量 - 卖出手续费(佣金+印花税)
     // 这样分批卖出时每笔的卖出手续费逐笔计入，盈亏为真实净盈亏
     const pnl = Math.round(((fillPrice - pos.costPrice) * amount - cost) * 100) / 100;
-    this.applySell(stockCode, name, fillPrice, amount, cost, today);
+    this.applySell(code, name, fillPrice, amount, cost, today);
     const entrustNo = `P${Date.now()}`;
-    this.recordEntrust(entrustNo, 'S', amount, fillPrice, stockCode, name, cost);
-    this.recordDeal(entrustNo, 'S', amount, fillPrice, stockCode, name);
+    this.recordEntrust(entrustNo, 'S', amount, fillPrice, code, name, cost);
+    this.recordDeal(entrustNo, 'S', amount, fillPrice, code, name);
     return { entrustNo, status: 'filled', fillPrice, cost, stockName: name, pnl };
   }
 
@@ -175,18 +200,11 @@ export class PaperTrader implements ITrader {
   // ===== 内部 =====
 
   private normalizeCode(code: string): string {
-    const c = code.trim().toLowerCase();
-    if (/^(sh|sz|bj)\d{6}$/.test(c)) return c;
-    if (/^\d{6}$/.test(c)) {
-      if (c.startsWith('6') || c.startsWith('9')) return `sh${c}`;
-      if (c.startsWith('8') || c.startsWith('4')) return `bj${c}`;
-      return `sz${c}`;
-    }
-    return c;
+    return normalizeStockSymbol(code);
   }
 
   private todayStr(): string {
-    return new Date().toISOString().slice(0, 10);
+    return beijingDateStr();
   }
 
   private calcCost(amount: number, price: number, bs: 'B' | 'S'): number {
@@ -256,7 +274,7 @@ export class PaperTrader implements ITrader {
 
   /** 计算卖出相对持仓成本的盈亏（供落库 pnl 用，扣卖出手续费） */
   computePnl(stockCode: string, price: number, amount: number): number {
-    const pos = this.positions.get(stockCode);
+    const pos = this.positions.get(normalizeStockSymbol(stockCode));
     if (!pos) return 0;
     const cost = this.calcCost(amount, price, 'S');
     return Math.round(((price - pos.costPrice) * amount - cost) * 100) / 100;

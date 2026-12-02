@@ -1,7 +1,7 @@
 /**
  * finance-tools 插件（自研 kernel + 自研 defineTool）
  *
- * 只读金融工具默认 allow-always：不产生审批、不阻塞（量化拼速度）。
+ * 只读金融工具直接放行：不产生审批、不阻塞（量化拼速度）。
  */
 
 import type { LegacyTool } from './adapt-legacy.js';

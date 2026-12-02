@@ -48,7 +48,6 @@ class Api {
   static const String agentState = 'agent/state';
   static const String agentEvents = 'agent/events';
   static const String chatAbort = 'chat/abort';
-  static const String approvals = 'approvals';
 
   // Chat
   static const String chatSend = 'chat/send';

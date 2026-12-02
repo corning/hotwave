@@ -17,6 +17,11 @@ export type ValueSpec = {
   properties?: ParameterSpec;
   additionalProperties?: boolean;
   required?: true;
+  minimum?: number;
+  maximum?: number;
+  multipleOf?: number;
+  minLength?: number;
+  maxLength?: number;
 };
 
 export type ParameterSpec = Record<string, ValueSpec>;
@@ -41,6 +46,11 @@ export function valueSpecToJsonSchema(spec: ValueSpec): JsonSchema {
   const t = spec?.type;
   if (spec?.description) out.description = spec.description;
   if (spec?.enum) out.enum = [...spec.enum];
+  if (spec?.minimum !== undefined) out.minimum = spec.minimum;
+  if (spec?.maximum !== undefined) out.maximum = spec.maximum;
+  if (spec?.multipleOf !== undefined) out.multipleOf = spec.multipleOf;
+  if (spec?.minLength !== undefined) out.minLength = spec.minLength;
+  if (spec?.maxLength !== undefined) out.maxLength = spec.maxLength;
 
   switch (t) {
     case 'string':
@@ -104,6 +114,29 @@ export function validateValue(schema: JsonSchema, value: unknown, path = ''): st
   if (!matchesType(schema, value)) {
     violations.push(at + ' 期望 ' + schema.type + '，实际 ' + (Array.isArray(value) ? 'array' : typeof value));
     return violations;
+  }
+
+  if (typeof value === 'number') {
+    if (schema.minimum !== undefined && value < schema.minimum) {
+      violations.push(at + ' 小于最小值 ' + schema.minimum);
+    }
+    if (schema.maximum !== undefined && value > schema.maximum) {
+      violations.push(at + ' 大于最大值 ' + schema.maximum);
+    }
+    if (schema.multipleOf !== undefined && schema.multipleOf > 0) {
+      const quotient = value / schema.multipleOf;
+      if (Math.abs(quotient - Math.round(quotient)) > 1e-9) {
+        violations.push(at + ' 必须是 ' + schema.multipleOf + ' 的整数倍');
+      }
+    }
+  }
+  if (typeof value === 'string') {
+    if (schema.minLength !== undefined && value.length < schema.minLength) {
+      violations.push(at + ' 长度小于 ' + schema.minLength);
+    }
+    if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+      violations.push(at + ' 长度大于 ' + schema.maxLength);
+    }
   }
 
   if (schema?.type === 'array' && schema.items) {

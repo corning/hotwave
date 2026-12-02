@@ -11,13 +11,15 @@ HotWave 是单用户 Agent：一台主机运行运行时，一部手机通过扫
    tailscale serve --bg --https=443 http://127.0.0.1:8791
    ```
 
-3. 在主机 `.env` 中声明二维码使用的主机地址：
+3. 反代请求不会被当作本机回环：远程 `/api` 与 `/ws` 必须携带设备密钥或管理员 Token；首次启动会自动生成 `HOTWAVE_GW_TOKEN`（`AGENT_RUNTIME_TOKEN` 仅旧部署兼容）。
+
+4. 在主机 `.env` 中声明二维码使用的主机地址：
 
    ```env
    HOTWAVE_PUBLIC_URL=https://<host>.tailnet.ts.net
    ```
 
-4. 启动运行时并生成配对码：
+5. 启动运行时并生成配对码：
 
    ```bash
    hotwave start
@@ -41,7 +43,8 @@ HotWave 是单用户 Agent：一台主机运行运行时，一部手机通过扫
 - 票据：120 秒、单次使用；失败 5 次锁定 10 分钟。
 - 设备密钥：主机只存 SHA-256 哈希；手机存系统钥匙串或本地安全存储。
 - 解绑：`POST /api/pair/unpair`（或主机 `hotwave unpair`），立即失效。
-- 本机回环请求（CLI/桌面端）可免鉴权；远程必须携带设备密钥。
+- 免鉴权仅限真回环（源地址回环、无 X-Forwarded-* 等代理头、Host 为 localhost/127.0.0.1）；Tailscale serve 反代请求必须携带设备密钥或管理员 Token。
+- 手机端设备密钥优先存 Keychain/Keystore，OHOS 无插件时降级本地安全存储。
 
 ## 3. 单手机约束
 

@@ -7,7 +7,6 @@ import 'package:hotwave_app/src/store/connection/index.dart';
 import 'package:hotwave_app/src/views/splash/splash_screen.dart';
 import 'package:hotwave_app/src/views/connect/pair_page.dart';
 import 'package:hotwave_app/src/views/agent/agent_control_page.dart';
-import 'package:hotwave_app/src/views/agent/approval_center_page.dart';
 import 'package:hotwave_app/src/views/home/home_page.dart';
 import 'package:hotwave_app/src/views/home/chat.dart';
 import 'package:hotwave_app/src/views/heartbeat/heartbeat_page.dart';
@@ -140,23 +139,6 @@ final routers = GoRouter(
         return CustomTransitionPage(
           key: state.pageKey,
           child: const AgentControlPage(),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            return FadeTransition(
-              opacity: CurveTween(curve: Curves.easeInOutCirc).animate(animation),
-              child: child,
-            );
-          },
-        );
-      },
-    ),
-    GoRoute(
-      path: '/approvals',
-      name: 'approvals',
-      parentNavigatorKey: _rootNavigatorKey,
-      pageBuilder: (context, state) {
-        return CustomTransitionPage(
-          key: state.pageKey,
-          child: const ApprovalCenterPage(),
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             return FadeTransition(
               opacity: CurveTween(curve: Curves.easeInOutCirc).animate(animation),

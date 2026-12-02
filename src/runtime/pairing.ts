@@ -9,6 +9,7 @@
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { hashSecret, type DeviceStore, type DeviceRow } from '../data/stores.js';
+import { envInt, envString } from '../common/config.js';
 
 const TICKET_TTL_MS = 120_000;
 const MAX_FAILURES = 5;
@@ -43,9 +44,9 @@ function lanAddress(): string {
 
 /** 配对页地址：优先 HOTWAVE_PUBLIC_URL（Tailscale 域名），否则回退局域网地址 */
 export function pairBaseUrl(): string {
-  const explicit = (process.env.HOTWAVE_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  const explicit = envString('HOTWAVE_PUBLIC_URL').replace(/\/+$/, '');
   if (explicit) return explicit;
-  const port = process.env.AGENT_RUNTIME_PORT || '8791';
+  const port = envInt('AGENT_RUNTIME_PORT', 8791, { min: 1, max: 65535 });
   return `http://${lanAddress()}:${port}`;
 }
 
