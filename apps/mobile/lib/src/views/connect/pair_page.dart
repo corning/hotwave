@@ -144,7 +144,8 @@ class _PairPageState extends ConsumerState<PairPage> {
     });
     await _stopScan();
     try {
-      await PairingStore.redeem(link, deviceName: PairingStore.deviceName ?? '手机');
+      await PairingStore.redeem(link,
+          deviceName: PairingStore.deviceName ?? '手机');
       if (!mounted) return;
       ref.read(connectionProvider.notifier).state = ConnectionInfo(
         host: Api.host,
@@ -168,19 +169,65 @@ class _PairPageState extends ConsumerState<PairPage> {
       _busy = true;
       _error = null;
     });
-    final error = await PairingStore.unpair();
+    final result = await PairingStore.unpair();
     if (!mounted) return;
-    if (error != null) {
+
+    if (result.outcome == UnpairOutcome.ok) {
+      ref.read(connectionProvider.notifier).state =
+          const ConnectionInfo(host: '', configured: false);
+      setState(() => _busy = false);
+      TDToast.showText(
+        result.message ?? '已解除配对',
+        context: context,
+      );
+      return;
+    }
+
+    if (result.outcome == UnpairOutcome.hostError) {
       setState(() {
         _busy = false;
-        _error = '解除配对失败：$error';
+        _error = '解除配对失败：${result.message ?? '主机拒绝'}';
       });
       return;
     }
+
+    // 主机不可达：给出"强制本机解绑"的明确选择，避免卡在已配对状态
+    setState(() => _busy = false);
+    final force = await _confirmForceLocalUnpair(result.message ?? '主机不可达');
+    if (!mounted || force != true) return;
+    await PairingStore.forceUnpairLocal();
+    if (!mounted) return;
     ref.read(connectionProvider.notifier).state =
         const ConnectionInfo(host: '', configured: false);
-    setState(() => _busy = false);
-    TDToast.showText('已解除配对', context: context);
+    TDToast.showText('已在本机解除配对（主机侧需执行 hotwave unpair）', context: context);
+  }
+
+  Future<bool?> _confirmForceLocalUnpair(String reason) {
+    final tc = ref.read(themeColors);
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: tc.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Text('主机不可达',
+            style: TextStyle(color: tc.textPrimary, fontSize: 17)),
+        content: Text(
+          '$reason\n\n是否只解除本机配对？\n'
+          '注意：主机可能仍保留旧设备，重新配对前需在主机执行 hotwave unpair。',
+          style: TextStyle(color: tc.textSecondary, fontSize: 14, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text('取消', style: TextStyle(color: tc.textTertiary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text('强制解除', style: TextStyle(color: tc.error)),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _pasteLink() async {
@@ -224,7 +271,8 @@ class _PairPageState extends ConsumerState<PairPage> {
       children: [
         Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: tc.card, borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(
+              color: tc.card, borderRadius: BorderRadius.circular(12)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -232,7 +280,11 @@ class _PairPageState extends ConsumerState<PairPage> {
                 children: [
                   Icon(Icons.check_circle, color: tc.success, size: 20),
                   const SizedBox(width: 8),
-                  Text('已配对', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: tc.textPrimary)),
+                  Text('已配对',
+                      style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: tc.textPrimary)),
                 ],
               ),
               const SizedBox(height: 12),
@@ -255,7 +307,8 @@ class _PairPageState extends ConsumerState<PairPage> {
         ),
         if (_error != null) ...[
           const SizedBox(height: 16),
-          Text(_error!, style: const TextStyle(color: Color(0xFFE34D59), fontSize: 13)),
+          Text(_error!,
+              style: const TextStyle(color: Color(0xFFE34D59), fontSize: 13)),
         ],
       ],
     );
@@ -286,7 +339,8 @@ class _PairPageState extends ConsumerState<PairPage> {
                       alignment: Alignment.bottomCenter,
                       child: Container(
                         margin: const EdgeInsets.all(20),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
                         decoration: BoxDecoration(
                           color: Colors.black54,
                           borderRadius: BorderRadius.circular(10),
@@ -304,18 +358,27 @@ class _PairPageState extends ConsumerState<PairPage> {
                   children: [
                     Container(
                       padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(color: tc.card, borderRadius: BorderRadius.circular(12)),
+                      decoration: BoxDecoration(
+                          color: tc.card,
+                          borderRadius: BorderRadius.circular(12)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('在主机上生成配对信息', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: tc.textPrimary)),
+                          Text('在主机上生成配对信息',
+                              style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: tc.textPrimary)),
                           const SizedBox(height: 10),
                           Text(
                             '1. 主机启动运行时：hotwave start\n'
                             '2. 生成配对码：hotwave pair\n'
                             '3. 手机与主机处于同一 Tailscale 网络\n'
                             '4. 扫码，或复制终端里的「配对地址」粘贴到下方',
-                            style: TextStyle(fontSize: 13, color: tc.textSecondary, height: 1.8),
+                            style: TextStyle(
+                                fontSize: 13,
+                                color: tc.textSecondary,
+                                height: 1.8),
                           ),
                         ],
                       ),
@@ -364,11 +427,14 @@ class _PairPageState extends ConsumerState<PairPage> {
                     Text(
                       '配对不需要账号密码。票据 2 分钟有效且只能使用一次；'
                       '若提示「已配对手机」，请在主机执行 hotwave unpair 后重新配对。',
-                      style: TextStyle(fontSize: 11, color: tc.textTertiary, height: 1.7),
+                      style: TextStyle(
+                          fontSize: 11, color: tc.textTertiary, height: 1.7),
                     ),
                     if (_error != null) ...[
                       const SizedBox(height: 16),
-                      Text(_error!, style: const TextStyle(color: Color(0xFFE34D59), fontSize: 13)),
+                      Text(_error!,
+                          style: const TextStyle(
+                              color: Color(0xFFE34D59), fontSize: 13)),
                     ],
                     if (_busy) ...[
                       const SizedBox(height: 20),
@@ -389,7 +455,8 @@ class _PairPageState extends ConsumerState<PairPage> {
         children: [
           SizedBox(
             width: 56,
-            child: Text(k, style: TextStyle(fontSize: 12, color: tc.textTertiary)),
+            child:
+                Text(k, style: TextStyle(fontSize: 12, color: tc.textTertiary)),
           ),
           Expanded(
             child: Text(v,

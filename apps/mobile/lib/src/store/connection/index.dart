@@ -293,25 +293,56 @@ class PairingStore {
     );
   }
 
-  /// 主动解绑（调用主机接口，成功后清本地）
-  static Future<String?> unpair() async {
+  /// 主动解绑：优先通知主机撤销设备，再清本地。
+  ///
+  /// 三种结果（避免"点了没反应/一直失败"）：
+  /// - ok：主机已撤销（或主机返回 401 表示本来就不存在），本地已清空
+  /// - hostError：主机可达但拒绝/异常，保留本地配对，便于重试
+  /// - offline：主机连不上（换网/换地址/没开 Tailscale），由调用方询问是否强制本机解绑
+  static Future<UnpairResult> unpair() async {
     final secret = HttpUtil.getCachedSecret();
     if (secret == null || secret.isEmpty) {
       await clear();
-      return null;
+      return const UnpairResult(UnpairOutcome.ok);
     }
+    Response? resp;
     try {
-      final resp = await HttpUtil.getInstance()?.post(Api.pairUnpair, {});
-      final data = resp?.data;
-      if (data is Map && data['ok'] == true) {
-        await clear();
-        return null;
-      }
-      return data is Map ? (data['error']?.toString() ?? '解绑失败') : '解绑失败';
+      resp = await HttpUtil.getInstance()?.post(Api.pairUnpair, {});
     } catch (e) {
-      return e.toString();
+      return UnpairResult(UnpairOutcome.offline, e.toString());
     }
+    if (resp == null) {
+      // HttpUtil 在连接失败/超时时返回 null
+      return const UnpairResult(UnpairOutcome.offline, '主机不可达（网络未连通或地址已变）');
+    }
+    final data = resp.data;
+    if (data is Map && data['ok'] == true) {
+      await clear();
+      return const UnpairResult(UnpairOutcome.ok);
+    }
+    if (resp.statusCode == 401) {
+      // 主机侧已不存在该设备（被 hotwave unpair 过），本地清空即可
+      await clear();
+      return const UnpairResult(UnpairOutcome.ok, '主机侧配对已失效，已清除本机配对');
+    }
+    final error = data is Map ? (data['error']?.toString() ?? '') : '';
+    return UnpairResult(
+      UnpairOutcome.hostError,
+      error.isEmpty ? '解绑失败（HTTP ${resp.statusCode}）' : error,
+    );
   }
+
+  /// 强制只清本机（主机不可达时使用）。主机侧仍保留旧设备，
+  /// 重新配对前需要在主机执行 `hotwave unpair`。
+  static Future<void> forceUnpairLocal() => clear();
+}
+
+enum UnpairOutcome { ok, hostError, offline }
+
+class UnpairResult {
+  final UnpairOutcome outcome;
+  final String? message;
+  const UnpairResult(this.outcome, [this.message]);
 }
 
 class PairLink {

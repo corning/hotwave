@@ -94,7 +94,7 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
               context,
               icon: Icons.dns_outlined,
               title: '连接设置',
-              subtitle: Api.configured ? Api.host : '未配置主机地址',
+              subtitle: Api.configured ? '${Api.host} · 可解除配对' : '未配置主机地址',
               onTap: () => context.push('/connect'),
             ),
           ],
