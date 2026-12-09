@@ -1,10 +1,10 @@
 # HotWave 热浪
 
-> 面向 A 股市场的单用户金融 AI Agent 终端：对话投研、行情工具、模拟/实盘交易、实时监控与定时决策，全部运行在一个 Node.js 进程里；数据落本地 SQLite，手机 APP 通过扫码配对接入。
+> 面向 A 股市场的单用户金融 AI Agent 终端：对话投研、行情工具、模拟/实盘（目前仅支持东方财富）交易、实时监控与定时决策；数据落本地 SQLite，手机 APP 通过扫码配对接入。
 
 ![Node](https://img.shields.io/badge/node-%3E%3D22-339933)
 ![SQLite](https://img.shields.io/badge/storage-SQLite-003B57)
-![License](https://img.shields.io/badge/core-MIT-brightgreen) ![License](https://img.shields.io/badge/apps-personal%20use%20only-orange)
+![License](https://img.shields.io/badge/core-MIT-brightgreen) ![License](https://img.shields.io/badge/apps-BSL%201.1-orange)
 ![Mobile](https://img.shields.io/badge/mobile-Flutter-02569B)
 
 ## 仓库结构
@@ -14,8 +14,8 @@
 | 目录 | 内容 | 是否必需 | 许可证 |
 |------|------|----------|--------|
 | 根目录 | 核心运行时 / npm 包 `hotwave`（CLI + Agent + 数据 + 交易） | 必需 | MIT |
-| [apps/mobile](https://github.com/corning/hotwave/tree/main/apps/mobile) | Flutter 手机端（扫码配对、对话、行情、交易记录、简报） | 可选 | 仅个人使用免费 |
-| [apps/desktop](https://github.com/corning/hotwave/tree/main/apps/desktop) | 桌面端（Tauri + Vue，目录预留，尚未实现） | 可选 | 仅个人使用免费 |
+| [apps/mobile](https://github.com/corning/hotwave/tree/main/apps/mobile) | Flutter 手机端（扫码配对、对话、行情、交易记录、简报） | 可选 | BSL 1.1（源码可见） |
+| [apps/desktop](https://github.com/corning/hotwave/tree/main/apps/desktop) | 桌面端（Tauri + Vue，目录预留，尚未实现） | 可选 | BSL 1.1（源码可见） |
 | [docs](docs) | 客户端接口契约与配对说明 | 文档 | 同所属组件 |
 
 ```bash
@@ -44,7 +44,8 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 - [13. 开发与测试](#13-开发与测试)
 - [14. 排障](#14-排障)
 - [15. 安全与免责](#15-安全与免责)
-- [16. License](#16-license)
+- [16. 联系作者](#16-联系作者)
+- [17. License](#17-license)
 
 ---
 
@@ -55,10 +56,10 @@ HotWave（热浪）是一个开源的单用户金融 Agent 运行时，面向 A 
 设计取向：
 
 - **独立端优先**：行情数据由内置 provider 直连上游，不依赖任何后端服务即可完整运行。
-- **单用户**：没有注册、登录、多租户；一台设备一个 Agent，数据全部在 `~/.hotwave`。
-- **本地持久化**：交易记录、执行日志、心跳简报、监控告警、对话历史、自选股全部落 SQLite。
-- **扫码配对**：手机 APP 扫二维码即完成绑定，不需要账号密码；同一实例只允许一部手机。
-- **默认安全**：默认模拟盘、默认只监听回环地址、实盘需要双重开关。
+- **单用户**：一台设备一个 Agent，数据全部在 `~/.hotwave`。
+- **本地持久化**：交易记录、执行日志、心跳简报、监控告警、对话历史、自选股全部落本地 SQLite。
+- **扫码配对**：手机 APP 扫二维码即完成绑定，走Tailscale私有网络；同一实例只允许一部手机。
+- **统一风控闸**：默认模拟盘、仅支持东方财富账号实盘（注意：本程序不负责任何损失，请自担风险）。
 
 ## 2. 功能特性
 
@@ -202,7 +203,7 @@ curl http://127.0.0.1:8791/api/health
 
 ### 5.3 手机配对（Tailscale）
 
-1. 主机与手机加入同一个 tailnet。
+1. 主机与手机加入同一个 tailnet。(不清楚请点击了解，组建个人私域网络，远程连家里电脑。https://tailscale.com/)
 2. 主机暴露单端口：
 
 ```bash
@@ -222,7 +223,7 @@ HOTWAVE_PUBLIC_URL=https://<你的机器>.tailnet.ts.net
 hotwave pair
 ```
 
-终端会打印配对二维码与链接（2 分钟有效、单次使用）。手机 APP 扫码后即完成绑定，**无需账号登录**。
+终端会打印配对二维码与链接（2 分钟有效、单次使用）。手机 APP 扫码后即完成绑定。
 
 6. 管理设备：
 
@@ -298,6 +299,38 @@ hotwave unset HOTWAVE_PUBLIC_URL        # 取消（行注释保留，可再次 s
 | MAX_ORDER_AMOUNT | 100000 | 单笔金额上限（元） |
 | LIVE_TRADE_SESSION_ONLY | true | 实盘仅交易时段 |
 | MAX_LIVE_ORDERS_PER_DAY | 20 | 实盘每日下单上限 |
+| STOCK_ACCOUNT_USERNAME | 空 | **实盘资金账号**（东方财富登录账号） |
+| STOCK_ACCOUNT_PASSWORD | 空 | **实盘交易密码**（东方财富登录密码） |
+
+#### 实盘账号配置
+
+**目前实盘只支持东方财富证券账号**，其他券商（华泰、中信、国金等）暂未适配。
+
+在主机 `~/.hotwave/.env` 中配置：
+
+```env
+TRADE_MODE=live
+LIVE_TRADE_ENABLED=true
+STOCK_ACCOUNT_USERNAME=你的东方财富资金账号
+STOCK_ACCOUNT_PASSWORD=你的东方财富交易密码
+```
+
+也可以用 CLI 写入（推荐，避免手改出错）：
+
+```bash
+hotwave set STOCK_ACCOUNT_USERNAME=你的资金账号
+hotwave set STOCK_ACCOUNT_PASSWORD=你的交易密码
+hotwave set TRADE_MODE=live LIVE_TRADE_ENABLED=true
+# 重启运行时后生效
+```
+
+说明：
+
+- 账号密码只用于登录东方财富网页交易接口（`https://jywg.18.cn`），仅存本机 `~/.hotwave/.env`（文件权限 `600`），不会上传到任何地方，也不会随 npm 包分发。
+- 首次登录需要识别验证码，主机需执行过 `hotwave init` 安装 ddddocr；登录会话缓存在 `~/.hotwave/sessions/eastmoney_trader.session`（25 分钟有效，过期自动重新登录）。
+- **只查询资金/持仓不需要打开实盘开关**：`GET /api/account/summary?mode=live` 会用同一套账号读取真实资产；`TRADE_MODE` + `LIVE_TRADE_ENABLED` 只决定是否允许下单。
+- 未配置账号时，实盘相关接口返回 `未配置交易账户`，模拟盘不受影响。
+- 请务必先在模拟盘验证策略；实盘风险自负。
 
 ### 6.6 监控与心跳
 
@@ -560,18 +593,42 @@ curl http://127.0.0.1:8791/api/health
 - 模型可能判断错误，行情也可能异常；任何自动交易都建议先模拟盘验证。
 - 本项目不构成投资建议，不承诺收益。
 
-## 16. License
+## 16. 联系作者
+
+遇到部署、行情数据、交易风控或手机端问题，欢迎加微信交流：
+
+<p align="center">
+  <img src="docs/assets/author-wechat.jpg" width="320">
+</p>
+
+
+> 也可以直接在 <a href="https://github.com/corning/hotwave/issues">GitHub Issues</a> 提交问题；
+> 涉及实盘账户、API Key 等信息请勿在公开 Issue 中贴出。
+
+## 17. License
 
 本仓库采用**分组件授权**：
 
 | 部分 | 许可证 |
 |------|--------|
 | 核心运行时（仓库根目录、npm 包 `hotwave`） | **MIT**，详见 [LICENSE](LICENSE) |
-| [apps/mobile](https://github.com/corning/hotwave/tree/main/apps/mobile) | **仅个人使用免费**（非商业），详见 [apps/mobile/LICENSE](https://github.com/corning/hotwave/blob/main/apps/mobile/LICENSE) |
-| [apps/desktop](https://github.com/corning/hotwave/tree/main/apps/desktop) | **仅个人使用免费**（非商业），详见 [apps/desktop/LICENSE](https://github.com/corning/hotwave/blob/main/apps/desktop/LICENSE) |
+| [apps/mobile](https://github.com/corning/hotwave/tree/main/apps/mobile) | **Business Source License 1.1**（源码可见，非 OSI 开源），详见 [apps/mobile/LICENSE](https://github.com/corning/hotwave/blob/main/apps/mobile/LICENSE) |
+| [apps/desktop](https://github.com/corning/hotwave/tree/main/apps/desktop) | **Business Source License 1.1**（源码可见，非 OSI 开源），详见 [apps/desktop/LICENSE](https://github.com/corning/hotwave/blob/main/apps/desktop/LICENSE) |
 | `apps/mobile/packages/flutter_kline` | Apache-2.0（第三方，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)） |
 
-客户端允许个人免费使用、复制与修改；**任何商业使用需获得书面授权**（付费服务、商业产品集成、企业内部商业使用均包含在内）。
+客户端采用 **Business Source License 1.1**：源码公开可读，个人非商业用途（自建实例、修改自用）免费；**生产性/商业用途需获得书面商业授权**（付费服务、商业产品集成、企业内部商业运营均包含在内）。
+
+BSL 参数：
+
+| 参数 | 值 |
+|------|----|
+| Licensor | Corning |
+| Licensed Work | HotWave Mobile Client / HotWave Desktop Client 1.0.0（首发 2026-12-09） |
+| Additional Use Grant | 个人非商业使用，含自建实例与为个人使用而修改 |
+| Change Date | 2030-12-09 |
+| Change License | MIT License |
+
+> 注意：BSL 属于 **source-available**（源码可见），**不是 OSI 认可的开源许可证**。Change Date 到期后，相应版本自动转为 MIT。
 
 Copyright (c) 2026 voocel（核心运行时）  
 Copyright (c) 2026 Corning（手机端 / 桌面端）
