@@ -83,7 +83,8 @@ class PairingStore {
   static String? get deviceName => _deviceName;
 
   /// 是否已完成配对（有主机 + 设备密钥）
-  static bool get paired => Api.configured && (HttpUtil.getCachedSecret()?.isNotEmpty ?? false);
+  static bool get paired =>
+      Api.configured && (HttpUtil.getCachedSecret()?.isNotEmpty ?? false);
 
   /// 规范化：去空格、补协议、去末尾斜杠、剥离 /api 后缀。
   ///
@@ -109,6 +110,47 @@ class PairingStore {
       h = '${useHttp ? 'http' : 'https'}://$h';
     }
     return h;
+  }
+
+  /// 鸿蒙端是否默认使用明文 HTTP。
+  static bool get _preferCleartext => DeviceInfo.platform == 'ohos';
+
+  /// 协议降级候选：先按原地址连，失败后再试同主机的明文 8791。
+  ///
+  /// 背景：鸿蒙端的 HTTPS 依赖系统证书链，`tailscale serve` 的证书在部分设备上
+  /// 校验失败（HandshakeException / CERTIFICATE_VERIFY_FAILED），表现为"连不上"。
+  /// 运行时现在监听 0.0.0.0:8791，因此同主机/同 tailnet IP 的明文地址可直接降级。
+  static List<String> _hostCandidates(String raw) {
+    final primary = normalize(raw);
+    if (primary.isEmpty) return const <String>[];
+    final list = <String>[primary];
+    if (!_preferCleartext) return list;
+    final uri = Uri.tryParse(primary);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return list;
+    final fallback = 'http://${uri.host}:8791';
+    if (fallback != primary) list.add(fallback);
+    return list;
+  }
+
+  /// 是否属于"网络/证书层失败"（只有这类失败才值得换协议重试）。
+  static bool _isTransportFailure(Object error) {
+    if (error is DioException) {
+      switch (error.type) {
+        case DioExceptionType.connectionError:
+        case DioExceptionType.connectionTimeout:
+        case DioExceptionType.sendTimeout:
+        case DioExceptionType.receiveTimeout:
+        case DioExceptionType.transformTimeout:
+        case DioExceptionType.unknown:
+          return true;
+        case DioExceptionType.badCertificate:
+          return true;
+        case DioExceptionType.badResponse:
+        case DioExceptionType.cancel:
+          return false;
+      }
+    }
+    return false;
   }
 
   /// 从 `host[:port]` / `[IPv6][:port]` 中取主机名（小写）。
@@ -140,11 +182,23 @@ class PairingStore {
   }
 
   /// 连通性探测：GET <host>/api/health（免鉴权）
+  ///
+  /// 鸿蒙端会自动做协议降级：https 失败后改试 `http://<host>:8791`。
   static Future<ProbeResult> probe(String raw) async {
-    final host = normalize(raw);
-    if (host.isEmpty) {
+    final candidates = _hostCandidates(raw);
+    if (candidates.isEmpty) {
       return const ProbeResult(ok: false, message: '请输入主机地址');
     }
+    ProbeResult? last;
+    for (final host in candidates) {
+      final result = await _probeOne(host);
+      if (result.ok) return result;
+      last = result;
+    }
+    return last!;
+  }
+
+  static Future<ProbeResult> _probeOne(String host) async {
     final dio = Dio(BaseOptions(
       connectTimeout: const Duration(milliseconds: 6000),
       receiveTimeout: const Duration(milliseconds: 6000),
@@ -162,8 +216,9 @@ class PairingStore {
       return ProbeResult(ok: false, host: host, message: '主机返回异常响应');
     } on DioException catch (e) {
       final msg = switch (e.type) {
-        DioExceptionType.connectionTimeout => '连接超时，请确认主机在线且 Tailscale 已连接',
+        DioExceptionType.connectionTimeout => '连接超时，请确认主机在线且网络互通',
         DioExceptionType.receiveTimeout => '响应超时，主机可能繁忙',
+        DioExceptionType.badCertificate => '证书校验失败（鸿蒙端 HTTPS 受限，请改用 http 地址）',
         DioExceptionType.connectionError => '无法连接（域名解析或网络不通）。已尝试 $host',
         _ => '连接失败：${e.type.name}',
       };
@@ -181,29 +236,47 @@ class PairingStore {
       final uri = Uri.parse(text);
       if (uri.scheme != 'http' && uri.scheme != 'https') return null;
       final fragment = uri.fragment;
-      final qp = Uri.splitQueryString(fragment.contains('=') ? fragment : 't=$fragment');
+      final qp = Uri.splitQueryString(
+          fragment.contains('=') ? fragment : 't=$fragment');
       final ticket = (qp['t'] ?? '').trim();
       if (ticket.isEmpty) return null;
-      final host = '${uri.scheme}://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}';
+      final host =
+          '${uri.scheme}://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}';
       return PairLink(host: host, ticket: ticket);
     } catch (_) {
       return null;
     }
   }
 
-  /// 用票据兑换设备密钥
+  /// 用票据兑换设备密钥（鸿蒙端 https 失败时自动降级到 http:8791）
   static Future<PairResult> redeem(PairLink link, {String? deviceName}) async {
+    Object? lastError;
+    for (final base in _hostCandidates(link.host)) {
+      try {
+        return await _redeemAt(base, link.ticket, deviceName);
+      } catch (e) {
+        lastError = e;
+        // 票据无效 / 已配对等业务错误不再换地址重试（票据也已被消耗）
+        if (!_isTransportFailure(e)) rethrow;
+      }
+    }
+    throw lastError ?? Exception('配对失败');
+  }
+
+  static Future<PairResult> _redeemAt(
+      String base, String ticket, String? deviceName) async {
     final dio = Dio(BaseOptions(
-      baseUrl: normalize(link.host),
+      baseUrl: base,
       connectTimeout: const Duration(milliseconds: 8000),
       receiveTimeout: const Duration(milliseconds: 12000),
       contentType: 'application/json; charset=utf-8',
     ));
-    final resp = await dio.post('/api/pair/redeem', data: jsonEncode({
-      'ticket': link.ticket,
-      'deviceName': deviceName ?? '手机',
-      'platform': DeviceInfo.platform,
-    }));
+    final resp = await dio.post('/api/pair/redeem',
+        data: jsonEncode({
+          'ticket': ticket,
+          'deviceName': deviceName ?? '手机',
+          'platform': DeviceInfo.platform,
+        }));
     final data = resp.data;
     if (data is! Map || data['ok'] != true || data['payload'] is! Map) {
       throw Exception(data is Map ? (data['error'] ?? '配对失败') : '配对失败');
@@ -211,9 +284,9 @@ class PairingStore {
     final payload = Map<String, dynamic>.from(data['payload'] as Map);
     final secret = (payload['deviceSecret'] ?? '').toString();
     if (secret.isEmpty) throw Exception('主机未返回设备密钥');
-    await savePairing(host: link.host, secret: secret, deviceName: deviceName);
+    await savePairing(host: base, secret: secret, deviceName: deviceName);
     return PairResult(
-      host: normalize(link.host),
+      host: normalize(base),
       deviceId: (payload['deviceId'] ?? '').toString(),
       deviceSecret: secret,
       name: (payload['name'] ?? '').toString(),
@@ -239,7 +312,6 @@ class PairingStore {
       return e.toString();
     }
   }
-
 }
 
 class PairLink {
@@ -253,7 +325,11 @@ class PairResult {
   final String deviceId;
   final String deviceSecret;
   final String name;
-  const PairResult({required this.host, required this.deviceId, required this.deviceSecret, required this.name});
+  const PairResult(
+      {required this.host,
+      required this.deviceId,
+      required this.deviceSecret,
+      required this.name});
 }
 
 class ProbeResult {

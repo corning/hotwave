@@ -203,6 +203,24 @@ export class TradeRouter {
       : this.paper.getBalance();
   }
 
+  /**
+   * 按指定账户查询资金/持仓（只读）。
+   *
+   * 与 getBalance() 不同：它显式区分 paper/live，不受 TRADE_MODE 影响——
+   * 手机端「真实账户」页签用于查看资金账号，即使当前是模拟盘也应能查询。
+   */
+  async getBalanceFor(mode: Mode) {
+    return mode === 'live'
+      ? (await EastMoneyTrader.getInstance()).getBalance()
+      : this.paper.getBalance();
+  }
+
+  async getPositionFor(mode: Mode) {
+    return mode === 'live'
+      ? (await EastMoneyTrader.getInstance()).getPosition()
+      : this.paper.getPosition();
+  }
+
   async getPosition() {
     return this.isLiveReady()
       ? (await EastMoneyTrader.getInstance()).getPosition()

@@ -161,7 +161,10 @@ export async function handleClientApi(
     return true;
   }
   if (p === '/api/chat/history' && method === 'GET') {
-    const agentId = url.searchParams.get('agentId') || 'main';
+    // 单用户单 Agent：历史只落在一个 session（agent_id='main'）。
+    // 客户端各自的 agent 标识（hotwave / main / 渠道名）不再作为过滤条件，
+    // 否则会出现"库里有记录、接口查不到"的空历史。
+    const agentId = 'main';
     const limit = clampPageSize(url.searchParams.get('limit'), 50);
     const beforeId = num(url.searchParams.get('before'), 0);
     const date = (url.searchParams.get('date') || '').trim();
@@ -395,12 +398,19 @@ export async function handleClientApi(
   }
 
   if (p === '/api/account/summary' && method === 'GET') {
+    // 显式按 mode 取数：模拟/真实账户是两套独立数据源。
+    // 旧实现忽略 mode 直接走 TradeRouter（受 TRADE_MODE 控制），
+    // 导致 APP「真实账户」页签在模拟盘模式下也显示模拟资产。
+    const wanted = url.searchParams.get('mode') === 'live' ? 'live' : 'paper';
     try {
       const trader = await TradeRouter.getInstance();
-      const [balance, positions] = await Promise.all([trader.getBalance(), trader.getPosition()]);
+      const [balance, positions] = await Promise.all([
+        trader.getBalanceFor(wanted),
+        trader.getPositionFor(wanted),
+      ]);
       const b = balance?.[0];
       ok(res, {
-        mode: trader.getMode(),
+        mode: wanted,
         liveReady: trader.isLiveReady(),
         // APP 账户卡片读取的扁平字段
         totalAssets: b?.assetBalance ?? 0,

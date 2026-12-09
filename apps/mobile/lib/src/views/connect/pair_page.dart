@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -9,6 +11,13 @@ import 'package:tdesign_flutter/tdesign_flutter.dart';
 import 'package:hotwave_app/src/config/api.dart';
 import 'package:hotwave_app/src/store/connection/index.dart';
 import 'package:hotwave_app/src/store/global/index.dart';
+import 'package:hotwave_app/src/utils/device_info.dart';
+
+/// 鸿蒙原生扫码通道（ArkTS 侧实现，见 ohos/entry/src/main/ets/entryability/EntryAbility.ets）。
+///
+/// mobile_scanner 没有 OHOS 实现，直接调用会抛 MissingPluginException；
+/// 鸿蒙上改走系统 ScanKit：由系统弹出取景界面，返回二维码原文。
+const MethodChannel _scanChannel = MethodChannel('hotwave/scan');
 
 /// 扫码配对页（单用户 + 设备密钥，无账号登录）。
 ///
@@ -36,7 +45,17 @@ class _PairPageState extends ConsumerState<PairPage> {
     super.dispose();
   }
 
+  /// 鸿蒙走系统 ScanKit；其余平台用 mobile_scanner。
+  bool get _useNativeScan => !kIsWeb && DeviceInfo.platform == 'ohos';
+
   Future<void> _startScan() async {
+    // 鸿蒙用系统扫码界面，页面内没有相机预览，因此不能把 _scanning 置 true
+    // （旧实现会在这段时间用 _scanner! 渲染 MobileScanner，导致 null check 崩溃）。
+    if (_useNativeScan) {
+      setState(() => _error = null);
+      await _scanNative();
+      return;
+    }
     setState(() {
       _error = null;
       _scanning = true;
@@ -48,9 +67,37 @@ class _PairPageState extends ConsumerState<PairPage> {
     try {
       await _scanner!.start();
     } catch (e) {
+      if (mounted) {
+        setState(() {
+          _scanning = false;
+          // 插件缺失（例如未适配的平台）不是"相机坏了"，提示改用链接配对
+          _error = e is MissingPluginException
+              ? '当前平台没有内置扫码插件，请改用下方「粘贴配对链接」'
+              : '无法打开相机：$e';
+        });
+      }
+    }
+  }
+
+  /// 调用鸿蒙原生扫码。用户取消返回 null；通道缺失时给出可执行的降级提示。
+  Future<void> _scanNative() async {
+    try {
+      final raw = await _scanChannel.invokeMethod<String>('scan');
+      if (!mounted) return;
+      setState(() => _scanning = false);
+      if (raw == null || raw.isEmpty) return;
+      await _redeem(raw);
+    } on MissingPluginException {
+      if (!mounted) return;
       setState(() {
         _scanning = false;
-        _error = '无法打开相机：$e';
+        _error = '当前安装包未内置鸿蒙扫码（请用下方「粘贴配对链接」）';
+      });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _scanning = false;
+        _error = '扫码失败：${e.message ?? e.code}';
       });
     }
   }
@@ -60,6 +107,22 @@ class _PairPageState extends ConsumerState<PairPage> {
       await _scanner?.stop();
     } catch (_) {}
     if (mounted) setState(() => _scanning = false);
+  }
+
+  /// 从剪贴板取配对链接（鸿蒙上最稳的配对方式）。
+  Future<void> _pasteFromClipboard() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = (data?.text ?? '').trim();
+      if (text.isEmpty) {
+        setState(() => _error = '剪贴板为空，请先复制主机 hotwave pair 输出的链接');
+        return;
+      }
+      _linkController.text = text;
+      await _redeem(text);
+    } catch (e) {
+      setState(() => _error = '读取剪贴板失败：$e');
+    }
   }
 
   void _onDetect(BarcodeCapture capture) {
@@ -134,6 +197,8 @@ class _PairPageState extends ConsumerState<PairPage> {
     final tc = ref.watch(themeColors);
     final accent = ref.watch(brandColor);
     final paired = PairingStore.paired;
+    // 局部变量：让 Dart 做真正的空值提升，避免再次出现 `_scanner!` 运行时崩溃
+    final scanner = _scanner;
 
     return Scaffold(
       backgroundColor: tc.surface,
@@ -146,7 +211,9 @@ class _PairPageState extends ConsumerState<PairPage> {
             style: TextStyle(color: tc.textPrimary, fontSize: 17)),
       ),
       body: SafeArea(
-        child: paired ? _buildPaired(tc, accent) : _buildUnpaired(tc, accent),
+        child: paired
+            ? _buildPaired(tc, accent)
+            : _buildUnpaired(tc, accent, scanner),
       ),
     );
   }
@@ -194,14 +261,19 @@ class _PairPageState extends ConsumerState<PairPage> {
     );
   }
 
-  Widget _buildUnpaired(ThemeColors tc, Color accent) {
+  Widget _buildUnpaired(
+    ThemeColors tc,
+    Color accent,
+    MobileScannerController? scanner,
+  ) {
     return Column(
       children: [
         Expanded(
-          child: _scanning
+          // 只有相机预览真正就绪时才渲染 MobileScanner；鸿蒙原生扫码没有 scanner
+          child: (_scanning && scanner != null)
               ? Stack(
                   children: [
-                    MobileScanner(controller: _scanner!, onDetect: _onDetect),
+                    MobileScanner(controller: scanner, onDetect: _onDetect),
                     Positioned(
                       top: 12,
                       right: 12,
@@ -236,13 +308,13 @@ class _PairPageState extends ConsumerState<PairPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('在主机上生成二维码', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: tc.textPrimary)),
+                          Text('在主机上生成配对信息', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: tc.textPrimary)),
                           const SizedBox(height: 10),
                           Text(
                             '1. 主机启动运行时：hotwave start\n'
                             '2. 生成配对码：hotwave pair\n'
                             '3. 手机与主机处于同一 Tailscale 网络\n'
-                            '4. 用下方按钮扫码',
+                            '4. 扫码，或复制终端里的「配对地址」粘贴到下方',
                             style: TextStyle(fontSize: 13, color: tc.textSecondary, height: 1.8),
                           ),
                         ],
@@ -256,7 +328,7 @@ class _PairPageState extends ConsumerState<PairPage> {
                       onTap: _busy ? null : _startScan,
                     ),
                     const SizedBox(height: 16),
-                    Text('或在无法使用相机时粘贴配对链接：',
+                    Text('无法扫码时，粘贴主机 hotwave pair 输出的配对地址：',
                         style: TextStyle(fontSize: 12, color: tc.textTertiary)),
                     const SizedBox(height: 8),
                     TDInput(
@@ -269,10 +341,24 @@ class _PairPageState extends ConsumerState<PairPage> {
                       needClear: true,
                     ),
                     const SizedBox(height: 12),
-                    TDButton(
-                      text: '使用链接配对',
-                      theme: TDButtonTheme.light,
-                      onTap: (_busy) ? null : _pasteLink,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TDButton(
+                            text: '使用链接配对',
+                            theme: TDButtonTheme.light,
+                            onTap: _busy ? null : _pasteLink,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TDButton(
+                            text: '读取剪贴板',
+                            theme: TDButtonTheme.light,
+                            onTap: _busy ? null : _pasteFromClipboard,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 20),
                     Text(

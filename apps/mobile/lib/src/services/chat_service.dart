@@ -223,7 +223,8 @@ class ChatService {
                     id: e['id']?.toString() ?? '',
                     content: e['content'] ?? '',
                     role: e['role'] ?? 'assistant',
-                    agentId: e['agentId'] ?? '',
+                    // 服务端统一存 'main'，但页面按当前 agent.id 过滤，这里归位
+                    agentId: agentId,
                     agentName: null,
                     timestamp: e['createdAt'] != null
                         ? DateTime.tryParse(e['createdAt']) ?? DateTime.now()

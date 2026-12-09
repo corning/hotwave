@@ -21,7 +21,7 @@
 | 路由 | GoRouter 12（`StatefulShellRoute.indexedStack` + 4 Tab 底部导航） |
 | UI | TDesign Flutter 0.2.0 |
 | 网络 | dio（REST）+ `dart:io HttpClient`（SSE） |
-| 扫码 | `mobile_scanner`（Android/iOS/macOS 相机扫码；不支持时可用「粘贴配对链接」） |
+| 扫码 | Android/iOS/macOS 用 `mobile_scanner`；HarmonyOS 用系统 ScanKit（`hotwave/scan` 通道）；都失败时用「粘贴配对链接 / 读取剪贴板」 |
 | 存储 | `shared_preferences`（主机地址 + 设备密钥） |
 | 图表 | 本地 `flutter_kline`（path 依赖） |
 
@@ -114,7 +114,7 @@ flutter pub get
 |---|---|---|
 | Android | `flutter build apk --release` | 相机扫码可用 |
 | iOS | `flutter build ipa --release` | 需在 Info.plist 声明相机权限（已配置） |
-| HarmonyOS | DevEco / `flutter build hap` | `mobile_scanner` 暂无 OHOS 实现，扫码不可用时可粘贴配对链接 |
+| HarmonyOS | DevEco / `flutter build hap` | 扫码走系统 ScanKit（EntryAbility 内置 `hotwave/scan` 通道）；也可粘贴配对链接 |
 | macOS | `flutter build macos` | 本机调试 |
 
 > 发布前把 `android/app/build.gradle` 的 `applicationId` 从模板值改为自有包名，并配置 release 签名。

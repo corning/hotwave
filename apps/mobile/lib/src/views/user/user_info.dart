@@ -4,10 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import 'package:hotwave_app/src/config/api.dart';
-import 'package:hotwave_app/src/config/url.dart';
 import 'package:hotwave_app/src/services/trade_service.dart';
 import 'package:hotwave_app/src/store/account/index.dart';
-import 'package:hotwave_app/src/store/connection/index.dart';
 import 'package:hotwave_app/src/store/global/index.dart';
 
 class UserInfoPage extends ConsumerStatefulWidget {
@@ -26,45 +24,6 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
     });
   }
 
-  Future<void> _unpair() async {
-    final accent = ref.read(brandColor);
-    final tc = ref.read(themeColors);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: tc.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Text(
-          '解除配对',
-          style: TextStyle(color: tc.textPrimary, fontSize: 18),
-        ),
-        content: Text(
-          '解除后本机将无法访问该 Agent，需重新扫码配对。确定继续？',
-          style: TextStyle(color: tc.textSecondary, fontSize: 15),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text('取消', style: TextStyle(color: tc.textTertiary)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text('解除', style: TextStyle(color: accent)),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && mounted) {
-      final error = await PairingStore.unpair();
-      if (!mounted) return;
-      if (error != null) {
-        TDToast.showText('解绑失败：$error', context: context);
-        return;
-      }
-      context.go('/connect');
-    }
-  }
-
   /// 当前主题中文名（与 ThemeSettingsPage.themeTitles 保持一致）
   static const _themeTitles = {
     'light': '默认',
@@ -78,160 +37,69 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
 
   @override
   Widget build(BuildContext context) {
-    final accent = ref.watch(brandColor);
     final tc = ref.watch(themeColors);
-
-    final host = Api.host;
 
     return Scaffold(
       backgroundColor: tc.surface,
       body: SafeArea(
-              top: true,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
-                children: [
-                  // 配对信息（设备 + 主机）
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                    decoration: BoxDecoration(
-                      color: tc.card,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 56,
-                          height: 56,
-                          decoration: BoxDecoration(
-                            color: accent.withOpacity(0.14),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(Icons.smartphone, color: accent, size: 28),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                PairingStore.deviceName ?? '已配对设备',
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.bold,
-                                  color: tc.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                host,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12, color: tc.textTertiary),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  // 资产概览卡片
-                  _AccountSummaryCard(),
-                  const SizedBox(height: 12),
-                  // 执行日志入口
-                  _buildEntryTile(
-                    context,
-                    icon: Icons.format_list_bulleted,
-                    title: '执行日志',
-                    subtitle: '查看 AI 交易与决策执行记录',
-                    onTap: () => context.push('/execution-logs'),
-                  ),
-                  const SizedBox(height: 12),
-                  // 交易记录入口
-                  _buildEntryTile(
-                    context,
-                    icon: Icons.show_chart,
-                    title: '交易记录与分析',
-                    subtitle: '模拟盘/实盘成交明细与收益分析',
-                    onTap: () => context.push('/trades'),
-                  ),
-
-                  const SizedBox(height: 12),
-                  // 主题设置入口
-                  _buildEntryTile(
-                    context,
-                    icon: Icons.palette_outlined,
-                    title: '主题设置',
-                    trailing: Text(
-                      _currentThemeTitle(ref.watch(themeMode)),
-                      style: TextStyle(color: tc.textTertiary, fontSize: 13),
-                    ),
-                    onTap: () => context.push('/settings/theme'),
-                  ),
-                  const SizedBox(height: 12),
-                  // Agent 控制台入口（P2：状态 / 中断 / 重启）
-                  _buildEntryTile(
-                    context,
-                    icon: Icons.smart_toy_outlined,
-                    title: 'Agent 控制台',
-                    subtitle: '运行状态、中断当前任务、重启 Agent',
-                    onTap: () => context.push('/agent'),
-                  ),
-                  const SizedBox(height: 12),
-                  // 连接设置入口（私有部署：主机地址/Tailscale 域名）
-                  _buildEntryTile(
-                    context,
-                    icon: Icons.dns_outlined,
-                    title: '连接设置',
-                    subtitle: Api.configured ? Api.host : '未配置主机地址',
-                    onTap: () => context.push('/connect'),
-                  ),
-
-                  const SizedBox(height: 12),
-                  // 帮助及常见问题入口（WebView 打开生产在线 H5，注入 HPBridge）
-                  _buildEntryTile(
-                    context,
-                    icon: Icons.help_outline,
-                    title: '帮助及常见问题',
-                    subtitle: '查看使用说明与常见问题解答',
-                    onTap: () => context.push(
-                        '/webview?title=${Uri.encodeComponent('帮助及常见问题')}&source=${Uri.encodeComponent(AppUrls.help)}'),
-                  ),
-                  const SizedBox(height: 12),
-                  // 关于入口（生产在线 H5：版本/协议/隐私/版权 + 检查更新经 HPBridge 委托原生）
-                  _buildEntryTile(
-                    context,
-                    icon: Icons.info_outline,
-                    title: '关于热浪金融',
-                    subtitle: '版本信息、服务协议、隐私政策',
-                    onTap: () => context.push(
-                        '/webview?title=${Uri.encodeComponent('关于热浪金融')}&source=${Uri.encodeComponent(AppUrls.about)}'),
-                  ),
-                  const SizedBox(height: 32),
-                  // Logout button
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton(
-                        onPressed: _unpair,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: accent,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        child:
-                            const Text('解除配对', style: TextStyle(fontSize: 16)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                ],
-              ),
+        top: true,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+          children: [
+            // 资产概览卡片
+            _AccountSummaryCard(),
+            const SizedBox(height: 12),
+            // 执行日志入口
+            _buildEntryTile(
+              context,
+              icon: Icons.format_list_bulleted,
+              title: '执行日志',
+              subtitle: '查看 AI 交易与决策执行记录',
+              onTap: () => context.push('/execution-logs'),
             ),
+            const SizedBox(height: 12),
+            // 交易记录入口
+            _buildEntryTile(
+              context,
+              icon: Icons.show_chart,
+              title: '交易记录与分析',
+              subtitle: '模拟盘/实盘成交明细与收益分析',
+              onTap: () => context.push('/trades'),
+            ),
+
+            const SizedBox(height: 12),
+            // 主题设置入口
+            _buildEntryTile(
+              context,
+              icon: Icons.palette_outlined,
+              title: '主题设置',
+              trailing: Text(
+                _currentThemeTitle(ref.watch(themeMode)),
+                style: TextStyle(color: tc.textTertiary, fontSize: 13),
+              ),
+              onTap: () => context.push('/settings/theme'),
+            ),
+            const SizedBox(height: 12),
+            // Agent 控制台入口（P2：状态 / 中断 / 重启）
+            _buildEntryTile(
+              context,
+              icon: Icons.smart_toy_outlined,
+              title: 'Agent 控制台',
+              subtitle: '运行状态、中断当前任务、重启 Agent',
+              onTap: () => context.push('/agent'),
+            ),
+            const SizedBox(height: 12),
+            // 连接设置入口（私有部署：主机地址/Tailscale 域名）
+            _buildEntryTile(
+              context,
+              icon: Icons.dns_outlined,
+              title: '连接设置',
+              subtitle: Api.configured ? Api.host : '未配置主机地址',
+              onTap: () => context.push('/connect'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -284,6 +152,7 @@ class _AccountSummaryCard extends ConsumerStatefulWidget {
 class _AccountSummaryCardState extends ConsumerState<_AccountSummaryCard>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+
   /// hotwave 实盘是否就绪（null=查询中）。仅「真实账户」清仓依赖此项。
   bool? _liveReady;
 
@@ -354,7 +223,8 @@ class _AccountSummaryCardState extends ConsumerState<_AccountSummaryCard>
           children: [
             Text(
               '确认卖出当前【$accountLabel】的所有持仓？',
-              style: TextStyle(color: tc.textSecondary, fontSize: 16, height: 1.5),
+              style:
+                  TextStyle(color: tc.textSecondary, fontSize: 16, height: 1.5),
               textAlign: TextAlign.center,
             ),
             if (isLive) ...[
@@ -558,9 +428,7 @@ class _AccountSummaryCardState extends ConsumerState<_AccountSummaryCard>
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      _liveReady == null
-                          ? '正在检查实盘状态...'
-                          : '实盘未配置，真实账户清仓暂不可用',
+                      _liveReady == null ? '正在检查实盘状态...' : '实盘未配置，真实账户清仓暂不可用',
                       style: TextStyle(color: tc.warning, fontSize: 11),
                     ),
                   ),
@@ -589,8 +457,8 @@ class _AccountSummaryCardState extends ConsumerState<_AccountSummaryCard>
               ),
               child: Text(
                 _canLiquidate(state.mode) ? '一键清仓' : '实盘未配置',
-                style: const TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w600),
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ),
           ),

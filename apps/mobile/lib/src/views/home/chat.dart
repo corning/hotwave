@@ -159,20 +159,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
-  /// 初始加载：只加载指定日期（默认今天）的消息。
-  /// 单日范围 [date, date+1)，避免一次拉取太多天的内容。
+  /// 初始加载：
+  /// - 未指定日期：拉取最近的记录（跨天，上滑可继续翻更早），符合"历史记录"预期；
+  /// - 指定日期（日历选择）：只加载该日 [date, date+1) 的消息。
   Future<void> _loadHistory({String? date}) async {
     final agent = ref.read(selectedAgent);
     if (agent == null) return;
-    final target = date ?? _todayStr();
-    _selectedDate = target;
+    _selectedDate = date ?? '';
     ref.read(historyLoadError.notifier).state = null;
     ref.read(chatLoading.notifier).state = true;
 
     final history = await ChatService.getChatHistory(
       agent.id,
-      date: target,
-      beforeDate: _nextDayStr(target),
+      date: date,
+      beforeDate: date == null ? null : _nextDayStr(date),
     );
 
     if (!mounted) return;
@@ -199,7 +199,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _loadMoreHistory() async {
     if (_loadingMore || !_hasMore) return;
     final agent = ref.read(selectedAgent);
-    if (agent == null || _selectedDate.isEmpty) return;
+    if (agent == null) return;
     final messages = ref.read(messagesProvider);
     if (messages.isEmpty) return;
     // before 游标用当前最旧消息的 DB id；流式临时 id（ts_xxx）非数字无法分页
@@ -210,8 +210,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     try {
       older = await ChatService.getChatHistory(
         agent.id,
-        date: _selectedDate,
-        beforeDate: _nextDayStr(_selectedDate),
+        date: _selectedDate.isEmpty ? null : _selectedDate,
+        beforeDate: _selectedDate.isEmpty ? null : _nextDayStr(_selectedDate),
         before: oldestId,
       );
     } catch (_) {

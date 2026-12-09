@@ -31,6 +31,16 @@ import { currentRuntimeLock } from './common/instance-lock.js';
 import { openDatabase, backupDatabase, databaseFile } from './data/db.js';
 import { DeviceStore } from './data/stores.js';
 import { envInt, envString } from './common/config.js';
+import {
+  CONFIG_SPECS,
+  configGroupOrder,
+  findConfigSpec,
+  isSecretKey,
+  maskValue,
+  validateConfigValue,
+  type ConfigSpec,
+} from './common/config-registry.js';
+import { defaultEnvFile, readEnvFile, setEnvValues, unsetEnvValues } from './common/env-file.js';
 
 const require = createRequire(import.meta.url);
 
@@ -236,6 +246,163 @@ function cmdExport(argv: string[]): void {
   console.log('[export] 工作区与登录态未包含；如需完整迁移，请一并复制 ' + hotwavePaths().workspace);
 }
 
+// ============== 配置（set / get / config / unset） ==============
+
+function describeCurrent(spec: ConfigSpec, value: string): string {
+  if (!value) {
+    return spec.default !== undefined ? `（未设置，默认 ${spec.default}）` : '（未设置）';
+  }
+  return isSecretKey(spec.key) ? maskValue(value) : value;
+}
+
+function restartHint(): string {
+  const lock = currentRuntimeLock();
+  if (lock.alive && lock.info) {
+    return `当前运行时 pid=${lock.info.pid} 仍在用旧配置；重启后生效（kill ${lock.info.pid} 后重新 hotwave start，或 launchctl bootout 再启动）`;
+  }
+  return '下次启动运行时生效';
+}
+
+function cmdConfigList(): void {
+  const state = readEnvFile();
+  console.log('配置文件: ' + (state.exists ? state.file : state.file + '（尚未创建，运行 hotwave init）'));
+  console.log('');
+  for (const group of configGroupOrder()) {
+    console.log('[' + group + ']');
+    for (const spec of CONFIG_SPECS.filter((s) => s.group === group)) {
+      const value = describeCurrent(spec, state.values[spec.key] ?? '');
+      console.log('  ' + spec.key.padEnd(30) + ' ' + value);
+      console.log('  ' + ''.padEnd(30) + ' ' + spec.doc);
+    }
+    console.log('');
+  }
+  console.log('设置示例：hotwave set TRADE_MODE=live');
+  console.log('查看单项：hotwave get TRADE_MODE（敏感值加 --reveal 显示明文）');
+}
+
+function cmdConfigGet(argv: string[]): void {
+  const reveal = argv.includes('--reveal');
+  const keyArg = argv.find((a) => a !== '--reveal' && !a.startsWith('-'));
+  if (!keyArg) {
+    cmdConfigList();
+    return;
+  }
+  const spec = findConfigSpec(keyArg);
+  if (!spec) {
+    console.error('[config] 未知配置项：' + keyArg);
+    console.error('         运行 hotwave config 查看全部可配置项');
+    process.exitCode = 1;
+    return;
+  }
+  const state = readEnvFile();
+  const value = state.values[spec.key] ?? '';
+  if (!value) {
+    console.log((spec.default !== undefined ? `（未设置，默认 ${spec.default}）` : '（未设置）'));
+    return;
+  }
+  console.log(isSecretKey(spec.key) && !reveal ? maskValue(value) : value);
+}
+
+function parseAssignments(args: string[]): { pairs: Array<[string, string]> } | { error: string } {
+  const pairs: Array<[string, string]> = [];
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i];
+    if (token.startsWith('-')) continue;
+    const eq = token.indexOf('=');
+    if (eq > 0) {
+      pairs.push([token.slice(0, eq).trim(), token.slice(eq + 1)]);
+      continue;
+    }
+    const next = args[i + 1];
+    if (next === undefined || next.startsWith('-')) {
+      return { error: '参数格式错误：' + token + '（应写成 KEY=VALUE）' };
+    }
+    pairs.push([token.trim(), next]);
+    i += 1;
+  }
+  return { pairs };
+}
+
+function cmdConfigSet(argv: string[]): void {
+  const parsed = parseAssignments(argv);
+  if ('error' in parsed) {
+    console.error('[set] ' + parsed.error);
+    console.error('      用法：hotwave set TRADE_MODE=live');
+    process.exitCode = 1;
+    return;
+  }
+  if (parsed.pairs.length === 0) {
+    console.error('[set] 缺少参数');
+    console.error('      用法：hotwave set TRADE_MODE=live');
+    console.error('            hotwave set TRADE_MODE=live LIVE_TRADE_ENABLED=true');
+    process.exitCode = 1;
+    return;
+  }
+
+  const updates: Record<string, string> = {};
+  for (const [rawKey, rawValue] of parsed.pairs) {
+    const key = rawKey.trim().toUpperCase();
+    const spec = findConfigSpec(key);
+    if (!spec) {
+      console.error('[set] 未知配置项：' + rawKey);
+      if (key === 'AGENT_RUNTIME_TOKEN') {
+        console.error('      该变量是旧别名，请使用 HOTWAVE_GW_TOKEN');
+      } else if (key === 'MONITOR_INTERVAL_MS') {
+        console.error('      该变量已合并，请使用 MONITOR_INTERVAL（秒）');
+      } else if (key === 'HOTWAVE_GW_PORT' || key === 'HOTWAVE_GW_HOST') {
+        console.error('      18789 网关已并入 8791，端口由 AGENT_RUNTIME_PORT 控制');
+      } else {
+        console.error('      运行 hotwave config 查看全部可配置项（不接受新增未登记的变量）');
+      }
+      process.exitCode = 1;
+      return;
+    }
+    const result = validateConfigValue(spec, rawValue);
+    if (!result.ok) {
+      console.error('[set] ' + result.error);
+      process.exitCode = 1;
+      return;
+    }
+    updates[spec.key] = result.value;
+  }
+
+  const { changed } = setEnvValues(updates, defaultEnvFile());
+  const shown = Object.keys(updates).map((k) => {
+    const v = updates[k];
+    return k + '=' + (isSecretKey(k) ? maskValue(v) : v);
+  });
+  if (changed.length === 0) {
+    console.log('[set] 值未变化：' + shown.join(' '));
+  } else {
+    console.log('[set] 已写入 ' + changed.length + ' 项：' + shown.join(' '));
+  }
+  console.log('[set] 文件 ' + defaultEnvFile());
+  console.log('[set] ' + restartHint());
+}
+
+function cmdConfigUnset(argv: string[]): void {
+  const keys = argv.filter((a) => !a.startsWith('-')).map((k) => k.toUpperCase());
+  if (keys.length === 0) {
+    console.error('[unset] 缺少参数');
+    console.error('        用法：hotwave unset HOTWAVE_PUBLIC_URL');
+    process.exitCode = 1;
+    return;
+  }
+  const unknown = keys.filter((k) => !findConfigSpec(k));
+  if (unknown.length) {
+    console.error('[unset] 未知配置项：' + unknown.join(', '));
+    process.exitCode = 1;
+    return;
+  }
+  const { changed } = unsetEnvValues(keys, defaultEnvFile());
+  if (changed.length === 0) {
+    console.log('[unset] 这些项本来就没有设置：' + keys.join(', '));
+    return;
+  }
+  console.log('[unset] 已取消：' + changed.join(', ') + '（行已注释保留，可再次 set 恢复）');
+  console.log('[unset] ' + restartHint());
+}
+
 const argv = process.argv.slice(2);
 const cmd = argv[0] || 'help';
 
@@ -264,6 +431,20 @@ switch (cmd) {
   case 'export':
     cmdExport(argv.slice(1));
     break;
+  case 'config':
+  case 'env':
+    if (argv[1] === 'get' || argv[1] === 'show') cmdConfigGet(argv.slice(2));
+    else cmdConfigList();
+    break;
+  case 'get':
+    cmdConfigGet(argv.slice(1));
+    break;
+  case 'set':
+    cmdConfigSet(argv.slice(1));
+    break;
+  case 'unset':
+    cmdConfigUnset(argv.slice(1));
+    break;
   case '-v':
   case '--version':
   case 'version':
@@ -286,6 +467,11 @@ switch (cmd) {
         '            可选 --no-qr 只打印链接',
         '  unpair    解除手机配对（换机 / 设备丢失）',
         '  devices   查看已配对设备',
+        '  set       修改配置，写入 ~/.hotwave/.env（如 hotwave set TRADE_MODE=live）',
+        '            支持一次多项：hotwave set TRADE_MODE=live LIVE_TRADE_ENABLED=true',
+        '  get       查看单项配置（敏感值打码，--reveal 显示明文）',
+        '  unset     取消某项配置（行注释保留，可再次 set 恢复）',
+        '  config    列出全部可配置项与当前值',
         '  export    备份本地数据库（可选目标路径）',
         '  paths     打印路径解析结果',
         '  doctor    自检（Node / 目录 / 配置 / 端口 / 配对）',

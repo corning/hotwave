@@ -239,12 +239,33 @@ hotwave unpair     # 解除配对（换机或设备丢失时使用）
 
 ## 6. 配置参考
 
-### 6.1 加载顺序
+### 6.1 用 CLI 管理配置（推荐）
+
+配置统一落在 `~/.hotwave/.env`，用 `hotwave` 命令读写，避免手改出错：
+
+```bash
+hotwave config                          # 列出全部可配置项与当前值（敏感值打码）
+hotwave get TRADE_MODE                  # 查看单项
+hotwave get HOTWAVE_GW_TOKEN --reveal   # 查看敏感项明文
+hotwave set TRADE_MODE=live             # 修改单项
+hotwave set TRADE_MODE=live LIVE_TRADE_ENABLED=true   # 一次多项
+hotwave unset HOTWAVE_PUBLIC_URL        # 取消（行注释保留，可再次 set 恢复）
+```
+
+特点：
+
+- **只接受已登记的变量**：拼错或不存在的键会被拒绝，并提示正确名称（如旧别名 `AGENT_RUNTIME_TOKEN` → `HOTWAVE_GW_TOKEN`）
+- **写入前校验**：`TRADE_MODE=bogus`、`AGENT_RUNTIME_PORT=70000` 这类非法值会被直接拒绝
+- **保留注释与分组**：模板里被注释的 `# TRADE_MODE=...` 会被原位改写成生效行，不会打乱文件结构
+- **自动收紧权限**：文件写回后为 `600`
+- 修改后需**重启运行时**生效（`hotwave set` 会提示当前运行的 pid）
+
+### 6.2 加载顺序
 
 1. `~/.hotwave/.env`
 2. 当前工作目录 `.env`（覆盖前者）
 
-### 6.2 模型与运行时
+### 6.3 模型与运行时
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
@@ -261,11 +282,11 @@ hotwave unpair     # 解除配对（换机或设备丢失时使用）
 | HOTWAVE_HOME | ~/.hotwave | 数据根目录 |
 | AGENT_WORKSPACE | HOTWAVE_HOME/workspace | 工作区 |
 
-### 6.3 行情数据源
+### 6.4 行情数据源
 
 行情**全部内置**，无需任何配置：报价、K 线、分时、逐笔、F10、热榜、异动票池、大单、全市场列表/搜索、资讯、交易日历均由 `src/data/providers/direct` 直连上游（腾讯 / 东方财富 / 同花顺）。
 
-### 6.4 交易与风控
+### 6.5 交易与风控
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
@@ -278,7 +299,7 @@ hotwave unpair     # 解除配对（换机或设备丢失时使用）
 | LIVE_TRADE_SESSION_ONLY | true | 实盘仅交易时段 |
 | MAX_LIVE_ORDERS_PER_DAY | 20 | 实盘每日下单上限 |
 
-### 6.5 监控与心跳
+### 6.6 监控与心跳
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
@@ -292,7 +313,7 @@ hotwave unpair     # 解除配对（换机或设备丢失时使用）
 | HOTWAVE_HEARTBEAT_INTERVAL_MS | 600000 | 心跳间隔 |
 | HEARTBEAT_START / END | 09:00 / 15:20 | 北京时间活跃时段；非 A 股交易日自动跳过 |
 
-### 6.6 IM 渠道与 OCR
+### 6.7 IM 渠道与 OCR
 
 渠道变量见 `.env.example`：TELEGRAM_*、FEISHU_*、DINGTALK_*、WECHAT_*，以及 `CHANNELS_ENABLED`、`CHANNELS`。
 

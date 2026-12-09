@@ -96,7 +96,6 @@ class _NewsTabState extends ConsumerState<_NewsTab> {
   }
 }
 
-
 class _Loading extends StatelessWidget {
   const _Loading();
   @override
@@ -122,7 +121,8 @@ class _Empty extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 40),
       child: Center(
-          child: Text(text, style: const TextStyle(fontSize: 13, color: Colors.grey))),
+          child: Text(text,
+              style: const TextStyle(fontSize: 13, color: Colors.grey))),
     );
   }
 }
@@ -162,7 +162,7 @@ class _ListFooter extends StatelessWidget {
   }
 }
 
-/// 东财快讯卡片：标题 + 摘要 + 时间(北京时间截取) + 评论数。
+/// 东财快讯卡片：标题 + 摘要 + 时间(北京时间截取)。
 class _NewsCard extends StatelessWidget {
   final NewsItem item;
   final ThemeColors tc;
@@ -198,7 +198,8 @@ class _NewsCard extends StatelessWidget {
               item.summary,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13, color: tc.textSecondary, height: 1.5),
+              style:
+                  TextStyle(fontSize: 13, color: tc.textSecondary, height: 1.5),
             ),
           ],
           const SizedBox(height: 10),
@@ -206,11 +207,7 @@ class _NewsCard extends StatelessWidget {
             children: [
               Icon(Icons.access_time, size: 13, color: tc.textTertiary),
               const SizedBox(width: 4),
-              Text(timeStr, style: TextStyle(fontSize: 12, color: tc.textTertiary)),
-              const Spacer(),
-              Icon(Icons.chat_bubble_outline, size: 13, color: tc.textTertiary),
-              const SizedBox(width: 4),
-              Text('${item.commentCount}',
+              Text(timeStr,
                   style: TextStyle(fontSize: 12, color: tc.textTertiary)),
             ],
           ),
@@ -219,5 +216,3 @@ class _NewsCard extends StatelessWidget {
     );
   }
 }
-
-
