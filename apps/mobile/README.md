@@ -121,8 +121,9 @@ flutter pub get
 
 ## License
 
-**仅个人使用免费**（非商业许可），详见 [LICENSE](LICENSE)。
+**Business Source License 1.1**（源码可见，非 OSI 开源许可），详见 [LICENSE](LICENSE)。
 
-- 个人可免费使用、复制、修改；
-- 商业使用（含付费服务、商业产品集成、企业内部商业使用）需获得书面授权；
+- 个人非商业使用免费：可自建实例、修改自用、再分发；
+- 生产性/商业使用（含付费服务、商业产品集成、企业内部商业运营）需获得书面商业授权；
+- 参数：Licensor=Corning，Change Date=2030-12-09，Change License=MIT（到期后自动转 MIT）；
 - 第三方组件 `flutter_kline` 仍为 Apache-2.0，见仓库根 `THIRD_PARTY_NOTICES.md`。

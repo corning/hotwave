@@ -1,54 +1,114 @@
-HotWave Mobile Client License (Personal Use Only)
-Version 1.0
-Copyright (c) 2026 Corning
+Business Source License 1.1
 
-This license applies only to this client application. The HotWave core runtime
-(repository root) is licensed separately under the MIT License.
+Parameters
 
-1. Grant
-Subject to the terms below, you are granted a free, non-exclusive,
-non-transferable, revocable license to use, copy, and modify this software
-for your own personal, non-commercial purposes.
+Licensor:             Corning
+Licensed Work:        HotWave Mobile Client, version 1.0.0
+                      (initial release: 2026-12-09)
+                      The Licensed Work is Copyright (c) 2026 Corning
+Additional Use Grant: You may use the Licensed Work for personal,
+                      non-commercial purposes, including running it on your
+                      own devices against your own HotWave runtime and
+                      modifying it for that purpose. Production or commercial
+                      use requires a commercial license: you may not sell,
+                      rent, sublicense or bundle the Licensed Work (or a
+                      derivative) into a paid product or service, nor use it
+                      to provide paid services, without prior written
+                      permission from the Licensor.
+Change Date:          2030-12-09
+Change License:       MIT License
 
-2. Conditions
-   a. You must retain this license file and all copyright notices.
-   b. Redistribution of the source code or binaries, if permitted for personal
-      use, must include this license and must not be sold or bundled with a
-      paid product or service.
-   c. Modifications are allowed for personal use; modified versions remain
-      subject to this license.
+Notice
 
-3. Restrictions
-   a. COMMERCIAL USE IS PROHIBITED without prior written permission from the
-      copyright holder. Commercial use includes, but is not limited to:
-      selling, renting, licensing, or sublicensing this software; using it
-      to provide paid services; bundling it into a commercial product;
-      internal business use by a for-profit organization.
-   b. You may not remove or obscure copyright, license, or attribution notices.
-   c. You may not use the name "HotWave" or its marks to endorse derivative
-      products without permission.
+The Business Source License (this document, or the "License") is not an Open
+Source license. However, the Licensed Work will eventually be made available
+under an Open Source License, as stated in this License.
 
-4. Third-party components
-This software includes third-party components with their own licenses.
-In particular, the vendored `flutter_kline` package under
-`apps/mobile/packages/flutter_kline` is licensed under the Apache License 2.0
-and remains governed by that license. See THIRD_PARTY_NOTICES.md.
+Terms
 
-5. No warranty
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
-LIABILITY ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE
-OR OTHER DEALINGS IN THE SOFTWARE.
+The Licensor hereby grants you the right to copy, modify, create derivative
+works, redistribute, and make non-production use of the Licensed Work. The
+Licensor may make an Additional Use Grant, above, permitting limited
+production use.
 
-6. Commercial licensing
-To obtain commercial rights, contact the maintainer via
-https://github.com/corning/hotwave/issues
+Effective on the Change Date, or the fourth anniversary of the first publicly
+available distribution of a specific version of the Licensed Work under this
+License, whichever comes first, the Licensor hereby grants you rights under the
+terms of the Change License, and the rights granted in the paragraph above
+terminate.
+
+If your use of the Licensed Work does not comply with the requirements
+currently in effect as described in this License, you must purchase a
+commercial license from the Licensor, its affiliated entities, or authorized
+resellers, or you must refrain from using the Licensed Work.
+
+All copies of the original and modified Licensed Work, and derivative works of
+the Licensed Work, are subject to this License. This License applies separately
+for each version of the Licensed Work and the Change Date may vary for each
+version of the Licensed Work released by Licensor.
+
+You must conspicuously display this License on each original or modified copy
+of the Licensed Work. If you receive the Licensed Work in original or modified
+form from a third party, the terms and conditions set forth in this License
+apply to your use of that work.
+
+Any use of the Licensed Work in violation of this License will automatically
+terminate your rights under this License for the current and all other
+versions of the Licensed Work.
+
+This License does not grant you any right in any trademark or logo of Licensor
+or its affiliates (provided that you may use a trademark or logo of Licensor as
+expressly required by this License).
+
+TO THE EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSED WORK IS PROVIDED ON AN
+"AS IS" BASIS. LICENSOR HEREBY DISCLAIMS ALL WARRANTIES AND CONDITIONS,
+EXPRESS OR IMPLIED, INCLUDING (WITHOUT LIMITATION) WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, AND
+TITLE.
+
+MariaDB hereby grants you permission to use this License's text to license your
+works, and to refer to it using the trademark "Business Source License", as
+long as you comply with the Covenants of Licensor below.
+
+Covenants of Licensor
+
+In consideration of the right to use this License's text and the "Business
+Source License" name and trademark, Licensor covenants to MariaDB, and to all
+other recipients of the licensed work to be provided by Licensor:
+
+1. To specify as the Change License the GPL Version 2.0 or any later version,
+   or a license that is compatible with GPL Version 2.0 or a later version,
+   where "compatible" means that software provided under the Change License
+   can be included in a program with software provided under GPL Version 2.0 or
+   a later version. Licensor may specify additional Change Licenses without
+   limitation.
+2. To either: (a) specify an additional grant of rights to use that does not
+   impose any additional restriction on the right granted in this License, as
+   the Additional Use Grant; or (b) insert the text "None" to specify a Change
+   Date. Not to modify this License in any other way.
+
+Notice
+
+The Business Source License (this document, or the "License") is not an Open
+Source license. However, the Licensed Work will eventually be made available
+under an Open Source License, as stated in this License.
+
+For more information on the use of the Business Source License, please visit
+https://mariadb.com/bsl-faq/ or https://mariadb.com/bsl11/
 
 ---
 
+本仓库附加说明（不属于上方许可证正文）
+
+- 本许可证仅适用于客户端本身；仓库根目录的核心运行时（npm 包 `hotwave`）
+  仍按 MIT 许可证单独授权，详见仓库根 LICENSE。
+- 第三方组件按其原始许可证分发，不因本许可证而改变。例如随客户端分发的
+  `apps/mobile/packages/flutter_kline` 仍为 Apache License 2.0，
+  详见仓库根 THIRD_PARTY_NOTICES.md。
+- 变更日期（Change Date）到期后，本客户端将自动转为 MIT 许可证。
+
 简要中文说明（以英文正文为准）：
-本许可证仅适用于本客户端，允许个人免费使用、复制和修改；
-禁止任何商业使用（包括付费服务、商业产品集成、企业内部商业使用）；
-必须保留本许可证与版权声明；商业授权请联系维护者。
+本客户端采用 Business Source License 1.1（源码可见，但并非 OSI 开源许可）。
+授权范围内可免费用于个人、非商业用途，并允许为个人使用而修改和再分发；
+任何生产性/商业用途（含付费服务、商业产品集成、企业内部商业运营）均须
+事先取得书面商业授权。2030-12-09 之后，本客户端将转为 MIT 许可证。

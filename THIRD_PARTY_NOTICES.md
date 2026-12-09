@@ -10,7 +10,7 @@
 - 许可证：Apache License 2.0
 - 说明：仅收录运行所需的 `lib/`、`pubspec.yaml` 与许可证文件，示例与平台工程未纳入。
 
-> 注意：客户端（apps/mobile、apps/desktop）整体采用「仅个人使用免费」的非商业许可证，但其中第三方组件（如上）仍按其原始许可证分发；非商业限制不改变第三方的授权条款。
+> 注意：客户端（apps/mobile、apps/desktop）整体采用 Business Source License 1.1（源码可见，非 OSI 开源许可），但其中第三方组件（如上）仍按其原始许可证分发；BSL 的授权范围不改变第三方的授权条款。
 
 ## 其他依赖
 
