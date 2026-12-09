@@ -1,6 +1,6 @@
 {
   "name": "hotwave",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "面向 A 股市场的金融 AI Agent 终端",
   "keywords": [
     "hotwave",
@@ -21,6 +21,7 @@
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
   "files": [
+    "CHANGELOG.md",
     "dist/**",
     "src/**",
     "workspace-templates/**",
@@ -39,8 +40,9 @@
     "hotwave": "dist/src/cli.js"
   },
   "scripts": {
+    "clean": "rm -rf dist",
     "build": "tsc",
-    "prepublishOnly": "npm run build && rm -rf src/trader/captcha/__pycache__",
+    "prepublishOnly": "npm run clean && npm run build",
     "dev": "node scripts/dev.mjs",
     "start": "node scripts/dev.mjs start",
     "channel:start": "tsx src/channels/channel-cli.ts",
