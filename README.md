@@ -64,10 +64,27 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 
 安装包统一托管在 GitHub Releases（仓库内不再存放二进制安装包）；发布新版本时上传对应 Release 资产并同步更新本页链接与二维码即可。
 
+## 界面预览
+
+### 手机端
+
+| 驾驶舱 | 账户与设置 | 热点资讯 | 自选股 |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/assets/app-images/a001.jpg" width="150" alt="手机端 - 驾驶舱" /> | <img src="docs/assets/app-images/a002.jpg" width="150" alt="手机端 - 账户与设置" /> | <img src="docs/assets/app-images/a003.jpg" width="150" alt="手机端 - 热点资讯" /> | <img src="docs/assets/app-images/a004.jpg" width="150" alt="手机端 - 自选股" /> |
+
+<sub>手机端支持扫码配对、对话投研、行情与自选、热点资讯、模拟 / 实盘账户、简报、监控与主题设置。</sub>
+
+### 桌面端
+
+![桌面端界面预览：对话与运行概览](docs/assets/desk-images/001.png)
+
+<sub>桌面端：对话、行情、交易、简报、监控、日志、分类设置与运行概览，界面参考 DeepSeek Harness。</sub>
+
 ## 目录
 
 - [仓库结构](#仓库结构)
 - [下载客户端安装包](#下载客户端安装包)
+- [界面预览](#界面预览)
 - [1. 项目简介](#1-项目简介)
 - [2. 功能特性](#2-功能特性)
 - [3. 系统架构](#3-系统架构)
