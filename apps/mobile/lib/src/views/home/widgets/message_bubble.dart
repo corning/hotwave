@@ -310,7 +310,13 @@ class MessageBubble extends ConsumerWidget {
           fontWeight: FontWeight.bold, color: textColor, fontSize: 14),
       tableBody: TextStyle(color: textColor, fontSize: 14),
       tableBorder: TableBorder.all(color: tc.divider, width: 1),
-      tableColumnWidth: const FlexColumnWidth(),
+      // 列宽按内容自适应，配合 flutter_markdown 内置的横向 SingleChildScrollView，
+      // 多列或单元格内容较长时可左右滑动查看（否则 FlexColumnWidth 会把所有列压进屏幕宽度）。
+      tableColumnWidth: const IntrinsicColumnWidth(),
+      tableScrollbarThumbVisibility: true,
+      // 横向滚动容器的内边距：给左右外边框留出空间，
+      // 否则滚到最左/最右端时边框线会被 SingleChildScrollView 的裁剪边界切掉。
+      tablePadding: const EdgeInsets.fromLTRB(2, 0, 2, 4),
       tableCellsPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       // Delimiter styling
       del: TextStyle(
