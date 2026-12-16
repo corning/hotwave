@@ -4,6 +4,8 @@
  *
  *   hotwave init      初始化 ~/.hotwave（目录 + 工作区模板 + .env 模板），幂等
  *   hotwave start     启动运行时（HTTP :8791，内含网关 /ws + 客户端 API + 心跳）
+ *   hotwave stop      停止当前运行时
+ *   hotwave restart   重启运行时（加载最新 .env 配置）
  *   hotwave pair      生成扫码配对票据（二维码），同一时刻只允许一部手机
  *   hotwave unpair    解除手机配对（换机 / 丢失设备时使用）
  *   hotwave devices   查看已配对设备
@@ -17,6 +19,7 @@
 
 import fs from 'node:fs';
 import net from 'node:net';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import {
@@ -27,7 +30,7 @@ import {
   packageRoot,
 } from './common/paths.js';
 import { ensureOcrRuntime, ocrInfo, ocrSelftest, resolvePython } from './common/ocr.js';
-import { currentRuntimeLock } from './common/instance-lock.js';
+import { currentRuntimeLock, isLaunchdHosted, stopRuntimeInstance } from './common/instance-lock.js';
 import { openDatabase, backupDatabase, databaseFile } from './data/db.js';
 import { DeviceStore } from './data/stores.js';
 import { envInt, envString } from './common/config.js';
@@ -161,6 +164,82 @@ async function cmdStart(): Promise<void> {
   await import('./runtime/server.js');
 }
 
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function waitForRuntimeHealth(port: number, host = '127.0.0.1', timeoutMs = 20000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  const targetHost = host === '0.0.0.0' || host === '::' || host === '[::]' ? '127.0.0.1' : host;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch('http://' + targetHost + ':' + port + '/api/health', {
+        signal: AbortSignal.timeout(1000),
+      });
+      if (res.ok) return true;
+    } catch {
+      /* 尚未就绪 */
+    }
+    await sleepMs(300);
+  }
+  return false;
+}
+
+async function cmdStop(): Promise<void> {
+  const res = await stopRuntimeInstance();
+  if (!res.wasRunning) {
+    console.log('[stop] 运行时未在运行');
+    return;
+  }
+  if (!res.stopped) {
+    console.error('[stop] 停止超时（pid=' + res.info?.pid + '），请手动结束该进程后重试');
+    process.exitCode = 1;
+    return;
+  }
+  console.log('[stop] 已停止运行时（pid=' + res.info?.pid + '）');
+  if (res.hosted) {
+    console.log('[stop] 该实例由 launchd 托管，已一并卸载 com.hotwave.runtime；如需常驻请重新加载 launchd 服务');
+  }
+  console.log('[stop] 重新启动：hotwave start');
+}
+
+async function cmdRestart(): Promise<void> {
+  const lock = currentRuntimeLock();
+  // launchd 托管的实例用 kickstart -k 重启，保留常驻托管关系
+  if (lock.alive && lock.info && isLaunchdHosted(lock.info.pid)) {
+    const uid = process.getuid?.() ?? 0;
+    try {
+      execFileSync('launchctl', ['kickstart', '-k', 'gui/' + uid + '/com.hotwave.runtime'], { stdio: 'ignore' });
+    } catch (e) {
+      console.error('[restart] launchd 重启失败：' + (e as Error).message);
+      process.exitCode = 1;
+      return;
+    }
+    const ok = await waitForRuntimeHealth(Number(lock.info.port) || 8791, String(lock.info.host || '127.0.0.1'));
+    if (!ok) {
+      console.error('[restart] 已触发 launchd 重启，但未在超时时间内通过健康检查，请查看运行时日志');
+      process.exitCode = 1;
+      return;
+    }
+    console.log('[restart] 运行时已通过 launchd 重启，最新配置已生效');
+    return;
+  }
+
+  const res = await stopRuntimeInstance();
+  if (res.wasRunning && !res.stopped) {
+    console.error('[restart] 旧运行时未能停止（pid=' + res.info?.pid + '），请手动处理后重试');
+    process.exitCode = 1;
+    return;
+  }
+  if (res.wasRunning) {
+    console.log('[restart] 已停止旧运行时（pid=' + res.info?.pid + '），正在启动新运行时…');
+  } else {
+    console.log('[restart] 运行时未在运行，直接启动…');
+  }
+  // 当前 CLI 进程是刚启动的：cmdStart 内加载 .env 即最新配置
+  await cmdStart();
+}
+
 // ============== 扫码配对 ==============
 
 async function cmdPair(argv: string[]): Promise<void> {
@@ -258,7 +337,7 @@ function describeCurrent(spec: ConfigSpec, value: string): string {
 function restartHint(): string {
   const lock = currentRuntimeLock();
   if (lock.alive && lock.info) {
-    return `当前运行时 pid=${lock.info.pid} 仍在用旧配置；重启后生效（kill ${lock.info.pid} 后重新 hotwave start，或 launchctl bootout 再启动）`;
+    return `当前运行时 pid=${lock.info.pid} 仍在用旧配置；运行 hotwave restart 即可重启并生效（或 hotwave stop 后再 hotwave start）`;
   }
   return '下次启动运行时生效';
 }
@@ -413,6 +492,12 @@ switch (cmd) {
   case 'start':
     await cmdStart();
     break;
+  case 'stop':
+    await cmdStop();
+    break;
+  case 'restart':
+    await cmdRestart();
+    break;
   case 'paths':
     printPaths();
     break;
@@ -467,6 +552,8 @@ switch (cmd) {
         '            可选 --no-qr 只打印链接',
         '  unpair    解除手机配对（换机 / 设备丢失）',
         '  devices   查看已配对设备',
+        '  stop      停止当前运行时',
+        '  restart   重启运行时（加载最新 .env 配置）',
         '  set       修改配置，写入 ~/.hotwave/.env（如 hotwave set TRADE_MODE=live）',
         '            支持一次多项：hotwave set TRADE_MODE=live LIVE_TRADE_ENABLED=true',
         '  get       查看单项配置（敏感值打码，--reveal 显示明文）',

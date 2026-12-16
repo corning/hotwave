@@ -24,3 +24,7 @@ apps/mobile/ohos/keys/
 apps/desktop/node_modules/
 apps/desktop/dist/
 apps/desktop/src-tauri/target/
+
+# 安装包由 GitHub Releases 托管（本地构建产物不入库）
+apps/mobile/release/
+apps/desktop/release/

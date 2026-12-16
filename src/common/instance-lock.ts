@@ -65,8 +65,24 @@ function pidAlive(pid: number): boolean {
 /** pid 是否仍是 hotwave 运行时（防 pid 复用误判） */
 function isHotwaveRuntime(pid: number): boolean {
   try {
-    const args = execFileSync('ps', ['-p', String(pid), '-o', 'args='], { encoding: 'utf8' }).trim();
-    return /runtime\/server\.(ts|js)/.test(args);
+    const args =
+      process.platform === 'win32'
+        ? execFileSync(
+            'powershell',
+            [
+              '-NoProfile',
+              '-Command',
+              `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
+            ],
+            { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+          ).trim()
+        : execFileSync('ps', ['-p', String(pid), '-o', 'args='], { encoding: 'utf8' }).trim();
+    // 直接跑入口：node .../runtime/server.js（或 src/runtime/server.ts）
+    if (/runtime\/server\.(ts|js)/.test(args)) return true;
+    // 通过 CLI 启动：node .../cli.js start / restart，或全局 shim `hotwave start`
+    if (/(^|\s)(?:\S*\/)?cli\.(?:js|ts)\b.*\s(?:start|restart)(?:\s|$)/.test(args)) return true;
+    if (/\bhotwave(?:\.cmd)?\s+(?:start|restart)(?:\s|$)/.test(args)) return true;
+    return false;
   } catch {
     return false;
   }
@@ -81,7 +97,7 @@ function launchdOwns(pid: number): boolean {
   if (process.platform !== 'darwin') return false;
   const uid = process.getuid?.() ?? 0;
   try {
-    const out = execFileSync('launchctl', ['print', 'gui/' + uid + '/' + LAUNCHD_LABEL], { encoding: 'utf8' });
+    const out = execFileSync('launchctl', ['print', 'gui/' + uid + '/' + LAUNCHD_LABEL], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     return new RegExp('\\bpid = ' + pid + '\\b').test(out);
   } catch {
     return false;
@@ -91,11 +107,18 @@ function launchdOwns(pid: number): boolean {
 function stopCommands(pid: number, hosted: boolean): string {
   const uid = process.getuid?.() ?? 0;
   const lines: string[] = [];
+  lines.push('    hotwave stop   # 停止当前运行时');
+  lines.push('    hotwave restart   # 停止并用最新配置重新启动');
   if (hosted) {
     lines.push('    launchctl bootout gui/' + uid + '/' + LAUNCHD_LABEL + '   # 停掉 launchd 常驻实例');
   }
   lines.push('    kill ' + pid + '   # 结束该进程');
   return lines.join('\n');
+}
+
+/** 该 pid 是否由 launchd 常驻服务 com.hotwave.runtime 托管（仅 macOS） */
+export function isLaunchdHosted(pid: number): boolean {
+  return launchdOwns(pid);
 }
 
 /** 停掉旧实例；返回 true 表示已退出 */
@@ -105,6 +128,54 @@ export function currentRuntimeLock(): { info: LockInfo | null; alive: boolean } 
   const info = readLock(instanceLockFile());
   if (!info) return { info: null, alive: false };
   return { info, alive: pidAlive(info.pid) && isHotwaveRuntime(info.pid) };
+}
+
+export type StopRuntimeResult = {
+  wasRunning: boolean;
+  stopped: boolean;
+  hosted: boolean;
+  info: LockInfo | null;
+};
+
+/**
+ * 停止当前运行时实例（SIGTERM 优雅退出；launchd 托管时先 bootout）。
+ * 供 `hotwave stop` / `hotwave restart` 使用；未运行时返回 wasRunning=false。
+ */
+export async function stopRuntimeInstance(): Promise<StopRuntimeResult> {
+  const lock = currentRuntimeLock();
+  if (!lock.info || !lock.alive) {
+    return { wasRunning: false, stopped: false, hosted: false, info: lock.info };
+  }
+  const info = lock.info;
+  const hosted = launchdOwns(info.pid);
+  if (hosted) {
+    const uid = process.getuid?.() ?? 0;
+    try {
+      execFileSync('launchctl', ['bootout', 'gui/' + uid + '/' + LAUNCHD_LABEL], { stdio: 'ignore' });
+    } catch {
+      /* 未托管或已退出 */
+    }
+  }
+  try {
+    process.kill(info.pid, 'SIGTERM');
+  } catch {
+    /* 已退出 */
+  }
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    if (!pidAlive(info.pid) || !isHotwaveRuntime(info.pid)) {
+      // 进程优雅退出会自己清理锁；这里对非优雅退出兜底
+      try {
+        const cur = readLock(instanceLockFile());
+        if (cur && cur.pid === info.pid) fs.unlinkSync(instanceLockFile());
+      } catch {
+        /* ignore */
+      }
+      return { wasRunning: true, stopped: true, hosted, info };
+    }
+    await sleep(200);
+  }
+  return { wasRunning: true, stopped: false, hosted, info };
 }
 async function stopExisting(info: LockInfo, label: string): Promise<boolean> {
   const hosted = launchdOwns(info.pid);

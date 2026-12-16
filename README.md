@@ -15,7 +15,7 @@
 |------|------|----------|--------|
 | 根目录 | 核心运行时 / npm 包 `hotwave`（CLI + Agent + 数据 + 交易） | 必需 | MIT |
 | [apps/mobile](https://github.com/corning/hotwave/tree/main/apps/mobile) | Flutter 手机端（扫码配对、对话、行情、交易记录、简报） | 可选 | BSL 1.1（源码可见） |
-| [apps/desktop](https://github.com/corning/hotwave/tree/main/apps/desktop) | 桌面端（Tauri + Vue，目录预留，尚未实现） | 可选 | BSL 1.1（源码可见） |
+| [apps/desktop](https://github.com/corning/hotwave/tree/main/apps/desktop) | 桌面端（Tauri 2 + Vue 3，界面参考 DeepSeek Harness 桌面端） | 可选 | BSL 1.1（源码可见） |
 | [docs](docs) | 客户端接口契约与配对说明 | 文档 | 同所属组件 |
 
 ```bash
@@ -26,9 +26,48 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 - 客户端契约：[docs/client-api.md](docs/client-api.md)
 - 配对与 Tailscale：[docs/pairing.md](docs/pairing.md)
 
+## 下载客户端安装包
+
+不通过应用商店分发，安装包托管在 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.1-clients)，可直接下载或手机扫码。
+
+**手机端**（GitHub Releases 托管）：
+
+| 平台 | 安装包 | 大小 | 说明 |
+|------|--------|------|------|
+| Android | [HotWave-1.0.0-android.apk](https://github.com/corning/hotwave/releases/download/v0.2.1-clients/HotWave-1.0.0-android.apk) | 33 MB | release 构建，当前使用 debug 签名，可直接侧载安装；发布版仅允许 HTTPS（Tailscale） |
+| HarmonyOS | [HotWave-1.0.0-harmonyos.hap](https://github.com/corning/hotwave/releases/download/v0.2.1-clients/HotWave-1.0.0-harmonyos.hap) | 141 MB | 调试签名，需开发者模式，用 `hdc install` 安装 |
+| iOS | 暂未提供 | — | 需要 Apple 开发者账号与 Xcode 签名 |
+
+**手机扫码直接下载**
+
+| Android（APK） | HarmonyOS（HAP） |
+|:---:|:---:|
+| <img src="docs/assets/qrcode-android.png" width="180" alt="Android APK 下载二维码" /> | <img src="docs/assets/qrcode-harmonyos.png" width="180" alt="HarmonyOS HAP 下载二维码" /> |
+| 扫码下载 Android APK（33 MB） | 扫码下载 HarmonyOS HAP（141 MB） |
+
+二维码内容为 GitHub Releases 的安装包直链（`v0.2.1-clients`）；iOS 暂无安装包。
+
+校验：[SHA256SUMS-mobile.txt](https://github.com/corning/hotwave/releases/download/v0.2.1-clients/SHA256SUMS-mobile.txt)。
+
+**桌面端**（GitHub Releases 托管）：
+
+| 平台 | 安装包 | 大小 | 说明 |
+|------|--------|------|------|
+| macOS (x64) | [HotWave-0.2.1-macos-x64.dmg](https://github.com/corning/hotwave/releases/download/v0.2.1-clients/HotWave-0.2.1-macos-x64.dmg) | 3.8 MB | Tauri 2 + Vue 3；未签名 / 未公证，首次打开需右键 →「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/HotWave.app` |
+| Windows (x64) | [HotWave-0.2.1-windows-x64-setup.exe](https://github.com/corning/hotwave/releases/download/v0.2.1-clients/HotWave-0.2.1-windows-x64-setup.exe) | 2.3 MB | NSIS 安装包；未签名，SmartScreen 可能提示「更多信息 → 仍要运行」；需要 WebView2 运行时（Windows 11 / 新版 Windows 10 自带） |
+
+校验：[SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.1-clients/SHA256SUMS-desktop.txt)。
+
+> **运行时自动安装与更新**：桌面端安装时会检查本机 HotWave 核心运行时（`hotwave` 命令或 `~/.hotwave` 数据目录），并比较 CLI 版本与 npm 上的最新版本。
+> Windows 安装器在安装阶段执行 `npm install -g hotwave@latest`（未安装则安装、已安装但不是最新则更新）；macOS DMG 为拖拽安装、无法执行脚本，桌面端每个版本首次启动时做同样的版本检查与安装/更新。
+> 自动安装/更新依赖本机已有 Node.js 22+（npm）与网络；未检测到 npm 时会提示先安装 Node.js。
+
+安装包统一托管在 GitHub Releases（仓库内不再存放二进制安装包）；发布新版本时上传对应 Release 资产并同步更新本页链接与二维码即可。
+
 ## 目录
 
 - [仓库结构](#仓库结构)
+- [下载客户端安装包](#下载客户端安装包)
 - [1. 项目简介](#1-项目简介)
 - [2. 功能特性](#2-功能特性)
 - [3. 系统架构](#3-系统架构)
@@ -154,7 +193,7 @@ hotwave/
 ├── apps/
 │   ├── mobile/                Flutter 手机端（可选）
 │   │   └── packages/flutter_kline/   vendored K 线组件（Apache-2.0）
-│   └── desktop/               桌面端（预留，可选）
+│   └── desktop/               桌面端（Tauri 2 + Vue 3，可选）
 ├── .env.example               配置模板
 └── README.md
 ```
@@ -259,7 +298,7 @@ hotwave unset HOTWAVE_PUBLIC_URL        # 取消（行注释保留，可再次 s
 - **写入前校验**：`TRADE_MODE=bogus`、`AGENT_RUNTIME_PORT=70000` 这类非法值会被直接拒绝
 - **保留注释与分组**：模板里被注释的 `# TRADE_MODE=...` 会被原位改写成生效行，不会打乱文件结构
 - **自动收紧权限**：文件写回后为 `600`
-- 修改后需**重启运行时**生效（`hotwave set` 会提示当前运行的 pid）
+- 修改后需**重启运行时**生效：`hotwave restart` 会停止当前实例并用最新 `.env` 重新启动（也可以 `hotwave stop` 后再 `hotwave start`）；`hotwave set` 会提示当前运行的 pid。桌面端在设置页保存 `.env` 参数后会自动重启运行时使其生效。
 
 ### 6.2 加载顺序
 
@@ -399,7 +438,11 @@ APP: 扫码 → POST /api/pair/redeem { ticket, deviceName, platform }
 
 ### 7.3 桌面端
 
-桌面端（Tauri）可作为本机客户端直连 `127.0.0.1:8791`，复用同一套 `/api`；本期不实现，方案后续单独评估。
+桌面端位于 [apps/desktop](apps/desktop)，基于 **Tauri 2 + Vue 3**，界面参考 DeepSeek Harness 桌面端的三栏布局与视觉风格，复用同一套 `/api` 契约，包含对话（SSE）、行情与日 K、交易/持仓、简报、监控、日志与设置页面；设置页同样参考 DeepSeek Harness，按分类编辑 `~/.hotwave/.env` 中的全部已登记参数。
+
+- Rust 侧负责读取 `~/.hotwave/.env` 中的地址与管理员 Token，并代理全部 HTTP / SSE 请求（Token 不进入 WebView，规避 WebView 的 Origin/CORS 限制）；
+- 本机默认直连 `http://127.0.0.1:8791`，远程主机可在设置页填写地址与管理员 Token；
+- 详细说明与构建命令见 [apps/desktop/README.md](apps/desktop/README.md)。
 
 ## 8. HTTP 与 WebSocket 接口
 
@@ -526,7 +569,14 @@ flutter analyze
 flutter build apk --debug
 ```
 
-桌面端目录 `apps/desktop` 为占位，方案确认后再迁入。
+桌面端（可选）单独构建，需要 Node.js ≥ 22、Rust ≥ 1.77，macOS 需 Xcode Command Line Tools：
+
+```bash
+cd apps/desktop
+npm install
+npm run tauri dev      # 启动桌面端（需先启动主机运行时）
+npm run tauri build    # 构建 .app / .dmg，产物在 src-tauri/target/release/bundle/
+```
 
 
 ```bash

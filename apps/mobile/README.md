@@ -117,7 +117,27 @@ flutter pub get
 | HarmonyOS | DevEco / `flutter build hap` | 扫码走系统 ScanKit（EntryAbility 内置 `hotwave/scan` 通道）；也可粘贴配对链接 |
 | macOS | `flutter build macos` | 本机调试 |
 
-> 发布前把 `android/app/build.gradle` 的 `applicationId` 从模板值改为自有包名，并配置 release 签名。
+> 发布前请配置自己的 release 签名：在 `android/key.properties` 写入 keystore 信息（该文件不入库）。未配置时 release 构建会回退 debug 签名，仅适合侧载自用。
+
+### 已生成的安装包
+
+不通过应用商店分发，安装包由 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.1-clients) 托管（本地构建产物放在 `release/` 目录）：
+
+| 平台 | 文件 | 构建方式 |
+|---|---|---|
+| Android | [HotWave-1.0.0-android.apk](https://github.com/corning/hotwave/releases/download/v0.2.1-clients/HotWave-1.0.0-android.apk) | `flutter build apk --release`（当前无 release 密钥，debug 签名） |
+| HarmonyOS | [HotWave-1.0.0-harmonyos.hap](https://github.com/corning/hotwave/releases/download/v0.2.1-clients/HotWave-1.0.0-harmonyos.hap) | DevEco / `flutter build hap`（调试签名，需开发者模式 `hdc install`） |
+| iOS | 暂未提供 | 需要 Apple 开发者账号与 Xcode 签名 |
+
+### 扫码下载
+
+| Android（APK） | HarmonyOS（HAP） |
+|:---:|:---:|
+| <img src="../../docs/assets/qrcode-android.png" width="150" alt="Android APK 下载二维码" /> | <img src="../../docs/assets/qrcode-harmonyos.png" width="150" alt="HarmonyOS HAP 下载二维码" /> |
+
+二维码指向 GitHub Releases（`v0.2.1-clients`）下的对应安装包，手机扫码即可直接下载。
+
+校验文件：[SHA256SUMS-mobile.txt](https://github.com/corning/hotwave/releases/download/v0.2.1-clients/SHA256SUMS-mobile.txt)。Android release 包仅允许 HTTPS（Tailscale 访问）；局域网明文 HTTP 配对请使用 debug 构建。
 
 ## License
 
