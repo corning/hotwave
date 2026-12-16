@@ -33,6 +33,7 @@ dependencies:
       url: "https://gitee.com/openharmony-sig/flutter_packages.git"
       path: "packages/url_launcher/url_launcher"
   flutter_markdown: ^0.7.4
+  markdown: ^7.3.0
   image_picker: ^1.0.8
   # image_picker:
   #     url: https://gitcode.com/openharmony-tpc/flutter_packages.git

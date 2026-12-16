@@ -1,6 +1,8 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:go_router/go_router.dart';
 import 'package:hotwave_app/src/models/message.dart';
 import 'package:hotwave_app/src/store/global/index.dart';
@@ -324,14 +326,56 @@ class MessageBubble extends ConsumerWidget {
     );
 
     return SelectionArea(
-      child: MarkdownBody(
-        data: text,
-        shrinkWrap: true,
-        softLineBreak: true,
-        styleSheet: styleSheet,
-        onTapLink: (text, href, title) =>
-            _handleLinkTap(context, text, href),
+      child: _buildMarkdownContent(
+        context,
+        text,
+        styleSheet,
+        textColor,
+        tc,
+        accent,
       ),
+    );
+  }
+
+  /// 把 Markdown 拆成「普通 Markdown 片段」与「表格片段」，表格使用自定义渲染：
+  /// 固定外层容器绘制左右边框，滚动区域内部只保留网格线，避免横向滚动时最左/最右边框被裁掉。
+  Widget _buildMarkdownContent(
+    BuildContext context,
+    String text,
+    MarkdownStyleSheet styleSheet,
+    Color textColor,
+    ThemeColors tc,
+    Color accent,
+  ) {
+    Widget buildMarkdown(String data) => MarkdownBody(
+          data: data,
+          shrinkWrap: true,
+          softLineBreak: true,
+          styleSheet: styleSheet,
+          onTapLink: (label, href, title) =>
+              _handleLinkTap(context, label, href),
+        );
+
+    final segments = _splitMarkdownSegments(text);
+    if (segments.length == 1 && segments.first is String) {
+      return buildMarkdown(segments.first as String);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final segment in segments)
+          if (segment is String)
+            buildMarkdown(segment)
+          else if (segment is _MarkdownTableData)
+            _MarkdownTableView(
+              table: segment,
+              tc: tc,
+              textColor: textColor,
+              accent: accent,
+              onLinkTap: (label, href) =>
+                  _handleLinkTap(context, label, href),
+            ),
+      ],
     );
   }
 
@@ -355,4 +399,329 @@ class MessageBubble extends ConsumerWidget {
     }
     // 普通外链 http(s) 不在此处理
   }
+}
+
+/// 解析后的 Markdown 表格数据
+class _MarkdownTableData {
+  final List<String> header;
+  final List<List<String>> rows;
+  final List<TextAlign> alignments;
+
+  _MarkdownTableData(this.header, this.rows, this.alignments);
+}
+
+/// 表格外层容器固定绘制边框（滚动时左右边框始终可见），内部 Table 只保留内部网格线。
+class _MarkdownTableView extends StatefulWidget {
+  final _MarkdownTableData table;
+  final ThemeColors tc;
+  final Color textColor;
+  final Color accent;
+  final void Function(String text, String? href) onLinkTap;
+
+  const _MarkdownTableView({
+    required this.table,
+    required this.tc,
+    required this.textColor,
+    required this.accent,
+    required this.onLinkTap,
+  });
+
+  @override
+  State<_MarkdownTableView> createState() => _MarkdownTableViewState();
+}
+
+class _MarkdownTableViewState extends State<_MarkdownTableView> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final table = widget.table;
+    final tc = widget.tc;
+    final columns = table.header.length;
+    if (columns == 0) return const SizedBox.shrink();
+    final borderSide = BorderSide(color: tc.divider, width: 1);
+    final baseStyle = TextStyle(
+      color: widget.textColor,
+      fontSize: 13.5,
+      height: 1.45,
+    );
+    final headerStyle = baseStyle.copyWith(fontWeight: FontWeight.bold);
+
+    Widget buildCell(String text, TextStyle style, TextAlign align) {
+      final spans = _buildInlineSpans(
+        text,
+        style,
+        tc: tc,
+        accent: widget.accent,
+        onLinkTap: widget.onLinkTap,
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 220),
+          child: Text.rich(
+            TextSpan(style: style, children: spans),
+            textAlign: align,
+            softWrap: true,
+          ),
+        ),
+      );
+    }
+
+    final rows = <TableRow>[
+      TableRow(
+        children: List.generate(
+          columns,
+          (i) => buildCell(
+            table.header[i],
+            headerStyle,
+            table.alignments[i],
+          ),
+        ),
+      ),
+      ...table.rows.map(
+        (row) => TableRow(
+          children: List.generate(
+            columns,
+            (i) => buildCell(
+              i < row.length ? row[i] : '',
+              baseStyle,
+              table.alignments[i],
+            ),
+          ),
+        ),
+      ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Container(
+        // 外层容器负责绘制外框：滚动表格内容时左右边框固定不动、始终可见
+        decoration: BoxDecoration(
+          border: Border.all(color: tc.divider, width: 1),
+        ),
+        child: Scrollbar(
+          controller: _scrollController,
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            controller: _scrollController,
+            scrollDirection: Axis.horizontal,
+            child: Table(
+              defaultColumnWidth: const IntrinsicColumnWidth(),
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+              // 隐藏表格自身的外边框（左右/上下都由外层容器绘制），避免重复线条
+              border: TableBorder(
+                horizontalInside: borderSide,
+                verticalInside: borderSide,
+              ),
+              children: rows,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 将 Markdown 文本拆分为普通片段与表格片段；跳过 fenced code block 内的内容。
+List<Object> _splitMarkdownSegments(String text) {
+  final lines = text.replaceAll('\r\n', '\n').split('\n');
+  final segments = <Object>[];
+  final buffer = <String>[];
+
+  void flush() {
+    final data = buffer.join('\n').trim();
+    if (data.isNotEmpty) segments.add(data);
+    buffer.clear();
+  }
+
+  var inFence = false;
+  var i = 0;
+  while (i < lines.length) {
+    final line = lines[i];
+    if (line.trimLeft().startsWith('```')) {
+      inFence = !inFence;
+      buffer.add(line);
+      i++;
+      continue;
+    }
+    if (!inFence &&
+        line.contains('|') &&
+        i + 1 < lines.length &&
+        _isTableSeparator(lines[i + 1])) {
+      final header = _splitTableRow(line);
+      if (header.isNotEmpty) {
+        final separator = lines[i + 1];
+        final alignments = _parseTableAlignments(separator, header.length);
+        final rows = <List<String>>[];
+        i += 2;
+        while (i < lines.length &&
+            lines[i].trim().isNotEmpty &&
+            lines[i].contains('|')) {
+          rows.add(_splitTableRow(lines[i]));
+          i++;
+        }
+        flush();
+        segments.add(_MarkdownTableData(header, rows, alignments));
+        continue;
+      }
+    }
+    buffer.add(line);
+    i++;
+  }
+  flush();
+  return segments;
+}
+
+bool _isTableSeparator(String line) {
+  final cells = _splitTableRow(line);
+  if (cells.isEmpty) return false;
+  final re = RegExp(r'^:?-{2,}:?$');
+  return cells.every((cell) => re.hasMatch(cell.trim()));
+}
+
+List<TextAlign> _parseTableAlignments(String separator, int columns) {
+  final cells = _splitTableRow(separator);
+  final out = <TextAlign>[];
+  for (var i = 0; i < columns; i++) {
+    final text = i < cells.length ? cells[i].trim() : '';
+    final left = text.startsWith(':');
+    final right = text.endsWith(':');
+    if (left && right) {
+      out.add(TextAlign.center);
+    } else if (right) {
+      out.add(TextAlign.right);
+    } else {
+      out.add(TextAlign.left);
+    }
+  }
+  return out;
+}
+
+List<String> _splitTableRow(String line) {
+  var s = line.trim();
+  if (s.startsWith('|')) s = s.substring(1);
+  if (s.endsWith('|') && !s.endsWith(r'\|')) {
+    s = s.substring(0, s.length - 1);
+  }
+  final cells = <String>[];
+  final current = StringBuffer();
+  var inCode = false;
+  for (var i = 0; i < s.length; i++) {
+    final ch = s[i];
+    if (ch == '`') {
+      inCode = !inCode;
+      current.write(ch);
+      continue;
+    }
+    if (ch == '|' && !inCode && (i == 0 || s[i - 1] != r'\')) {
+      cells.add(current.toString().trim());
+      current.clear();
+      continue;
+    }
+    current.write(ch);
+  }
+  cells.add(current.toString().trim());
+  return cells;
+}
+
+List<InlineSpan> _buildInlineSpans(
+  String source,
+  TextStyle baseStyle, {
+  required ThemeColors tc,
+  required Color accent,
+  required void Function(String text, String? href) onLinkTap,
+}) {
+  final document = md.Document(extensionSet: md.ExtensionSet.gitHubFlavored);
+  final nodes = document.parseInline(source);
+  final spans = <InlineSpan>[];
+  for (final node in nodes) {
+    spans.addAll(_spansFromNode(
+      node,
+      baseStyle,
+      tc: tc,
+      accent: accent,
+      onLinkTap: onLinkTap,
+    ));
+  }
+  return spans;
+}
+
+List<InlineSpan> _spansFromNode(
+  md.Node node,
+  TextStyle style, {
+  required ThemeColors tc,
+  required Color accent,
+  required void Function(String text, String? href) onLinkTap,
+}) {
+  if (node is md.Text) {
+    return [TextSpan(text: node.text, style: style)];
+  }
+  if (node is! md.Element) return const [];
+
+  final tag = node.tag;
+  var nextStyle = style;
+  TapGestureRecognizer? recognizer;
+  switch (tag) {
+    case 'strong':
+      nextStyle = style.merge(const TextStyle(fontWeight: FontWeight.bold));
+      break;
+    case 'em':
+      nextStyle = style.merge(const TextStyle(fontStyle: FontStyle.italic));
+      break;
+    case 'del':
+      nextStyle =
+          style.merge(const TextStyle(decoration: TextDecoration.lineThrough));
+      break;
+    case 'code':
+      nextStyle = style.merge(TextStyle(
+        fontFamily: 'monospace',
+        fontSize: 13,
+        backgroundColor: tc.markdownCodeBg,
+      ));
+      break;
+    case 'br':
+      return const [TextSpan(text: '\n')];
+    case 'img':
+      final alt = node.attributes['alt'] ?? '';
+      return [TextSpan(text: alt, style: style)];
+    case 'a':
+      final href = node.attributes['href'];
+      nextStyle = style.merge(TextStyle(
+        color: accent,
+        decoration: TextDecoration.underline,
+      ));
+      recognizer = TapGestureRecognizer()
+        ..onTap = () => onLinkTap(node.textContent, href);
+      break;
+  }
+
+  final children = <InlineSpan>[];
+  final childNodes = node.children;
+  if (childNodes == null || childNodes.isEmpty) {
+    children.add(TextSpan(text: node.textContent, style: nextStyle));
+  } else {
+    for (final child in childNodes) {
+      children.addAll(_spansFromNode(
+        child,
+        nextStyle,
+        tc: tc,
+        accent: accent,
+        onLinkTap: onLinkTap,
+      ));
+    }
+  }
+  return [
+    TextSpan(
+      style: nextStyle,
+      recognizer: recognizer,
+      children: children,
+    ),
+  ];
 }

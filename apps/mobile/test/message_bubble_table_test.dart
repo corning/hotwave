@@ -37,21 +37,35 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final scrollables = tester.widgetList<SingleChildScrollView>(
-      find.byType(SingleChildScrollView),
+    final horizontalScroller = find.byWidgetPredicate(
+      (w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
     );
-    final horizontal = scrollables.where(
-      (s) => s.scrollDirection == Axis.horizontal,
-    );
-    expect(
-      horizontal.isNotEmpty,
-      isTrue,
-      reason: 'Markdown 表格应被包裹在横向 SingleChildScrollView 中',
-    );
-    expect(
-      horizontal.first.padding?.horizontal ?? 0,
-      greaterThan(0),
-      reason: '横向滚动容器需保留水平内边距，避免左右外边框被裁剪',
-    );
+    expect(horizontalScroller, findsOneWidget, reason: 'Markdown 表格应可横向滚动');
+
+    // 外层容器固定绘制左右边框，滚动时始终可见
+    final containers = tester.widgetList<Container>(find.byType(Container));
+    final hasOuterFrame = containers.any((c) {
+      final decoration = c.decoration;
+      if (decoration is! BoxDecoration) return false;
+      final border = decoration.border;
+      return border is Border &&
+          border.left.width > 0 &&
+          border.right.width > 0 &&
+          border.left.style != BorderStyle.none &&
+          border.right.style != BorderStyle.none;
+    });
+    expect(hasOuterFrame, isTrue, reason: '表格外层容器应绘制左右边框');
+
+    // 内层 Table 不再绘制最左/最右边框，避免重复线条与滚动时被裁剪
+    final table = tester.widget<Table>(find.byType(Table));
+    final border = table.border as TableBorder;
+    expect(border.left.style, BorderStyle.none);
+    expect(border.left.width, 0);
+    expect(border.right.style, BorderStyle.none);
+    expect(border.right.width, 0);
+    expect(border.verticalInside, isNotNull);
+    expect(border.horizontalInside, isNotNull);
+    expect(table.children.length, 2);
+    expect(table.children.first.children.length, 8);
   });
 }
