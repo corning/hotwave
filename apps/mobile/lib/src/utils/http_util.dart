@@ -85,7 +85,7 @@ class HttpUtil {
       baseUrl: Api.baseUrl,
       connectTimeout: const Duration(milliseconds: 6000),
       receiveTimeout: const Duration(milliseconds: 9000),
-      headers: {"version": "1.0.0"},
+      headers: {"version": "1.0.1"},
       contentType: "application/json; charset=utf-8",
       responseType: ResponseType.json,
     );

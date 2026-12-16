@@ -1,7 +1,7 @@
 name: hotwave_app
 description: 热浪金融 - 金融AI Agent用户终端APP
 publish_to: 'none'
-version: 1.0.0
+version: 1.0.1+2
 
 environment:
   sdk: ">=3.4.0"

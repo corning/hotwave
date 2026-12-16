@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.2
+
+### 核心与 CLI
+
+- 新增 `hotwave stop` / `hotwave restart`：停止当前运行时，或用最新 `.env` 重启（launchd 托管实例使用 `launchctl kickstart -k` 保持常驻）。
+- 运行时实例识别兼容 CLI 启动方式与 Windows（PowerShell 查询进程命令行），修复 `hotwave start` 被误判为未运行的问题。
+- `hotwave set` 的重启提示改为推荐 `hotwave restart`。
+
+### 桌面端
+
+- 新增 Tauri 2 + Vue 3 桌面端（参考 DeepSeek Harness 桌面端界面）：对话、行情、交易、简报、监控、日志、分类设置与运行概览。
+- 设置页按分类编辑 `~/.hotwave/.env` 全部已登记参数，保存后自动重启本机运行时使配置生效；修复表格/配置相关界面与运行时重启流程。
+- 安装/首次启动时检查并安装或更新 HotWave CLI 到最新版；Windows 安装器安装阶段直接执行 `npm install -g hotwave@latest`。
+- 修复生产构建未启用 `custom-protocol` 导致白屏的问题（安装包改为内嵌前端资源）。
+
+### 手机端（1.0.1）
+
+- 聊天页与定时简报页的 Markdown 表格支持横向滚动；表格外层容器固定绘制边框，内层表格仅绘制内部网格线，修复左右滚动时最左/最右边框被裁剪的问题。
+- 版本号升级至 1.0.1（Android versionCode 2 / HarmonyOS versionCode 1000001）。
+
 ## 0.2.0
 
 ### 破坏性变更

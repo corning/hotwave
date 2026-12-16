@@ -121,7 +121,7 @@ class MonitorService extends StateNotifier<MonitorState> {
       request = await client.getUrl(Uri.parse(url));
       request.headers.set('Authorization', 'Bearer $token');
       request.headers.set('Accept', 'text/event-stream');
-      request.headers.set('version', '1.0.0');
+      request.headers.set('version', '1.0.1');
       response = await request.close().timeout(const Duration(seconds: 30));
       if (response.statusCode != 200) {
         state = state.copyWith(connected: false, errorMessage: '连接监控告警服务失败');

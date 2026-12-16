@@ -74,7 +74,7 @@ class ChatService {
       request.headers.set('Authorization', 'Bearer $token');
       request.headers.contentType = ContentType.json;
       request.headers.set('Accept', 'text/event-stream');
-      request.headers.set('version', '1.0.0');
+      request.headers.set('version', '1.0.1');
       request.add(utf8.encode(jsonEncode({'agentId': agentId, 'content': content})));
       // request.close() 等响应头到达即返回（SSE 立即发 200 + text/event-stream）。
       // 此 timeout 是"等响应头"超时，非接收体超时。

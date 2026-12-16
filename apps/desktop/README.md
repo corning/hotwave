@@ -105,14 +105,14 @@ apps/desktop/
 
 ### 已生成的安装包
 
-不通过应用商店分发，安装包由 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.1-clients) 托管（本地构建产物放在 `release/` 目录）：
+不通过应用商店分发，安装包由 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.2) 托管（本地构建产物放在 `release/` 目录）：
 
 | 平台 | 文件 | 构建方式 |
 |---|---|---|
-| macOS (x64) | [HotWave-0.2.1-macos-x64.dmg](https://github.com/corning/hotwave/releases/download/v0.2.1-clients/HotWave-0.2.1-macos-x64.dmg) | `npx tauri build --bundles dmg`（未签名 / 未公证） |
-| Windows (x64) | [HotWave-0.2.1-windows-x64-setup.exe](https://github.com/corning/hotwave/releases/download/v0.2.1-clients/HotWave-0.2.1-windows-x64-setup.exe) | `npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis`（交叉编译，未签名） |
+| macOS (x64) | [HotWave-0.2.1-macos-x64.dmg](https://github.com/corning/hotwave/releases/download/v0.2.2/HotWave-0.2.1-macos-x64.dmg) | `npx tauri build --bundles dmg`（未签名 / 未公证） |
+| Windows (x64) | [HotWave-0.2.1-windows-x64-setup.exe](https://github.com/corning/hotwave/releases/download/v0.2.2/HotWave-0.2.1-windows-x64-setup.exe) | `npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis`（交叉编译，未签名） |
 
-校验文件：[SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.1-clients/SHA256SUMS-desktop.txt)。
+校验文件：[SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.2/SHA256SUMS-desktop.txt)。
 
 - macOS：未签名 / 未公证，首次打开需右键选择「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/HotWave.app`。
 - Windows：未签名，SmartScreen 可能提示「更多信息 → 仍要运行」；NSIS 安装包需要 WebView2 运行时（Windows 11 与新版 Windows 10 通常已自带）。
