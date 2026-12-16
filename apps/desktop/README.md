@@ -114,7 +114,14 @@ apps/desktop/
 
 校验文件：[SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.2/SHA256SUMS-desktop.txt)。
 
-- macOS：未签名 / 未公证，首次打开需右键选择「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/HotWave.app`。
+- macOS：未签名 / 未公证，浏览器下载后首次打开会提示「无法验证开发者」；macOS 15+ 上右键 →「打开」可能无法绕过。先安装到「应用程序」，再执行：
+
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/HotWave.app
+  open /Applications/HotWave.app
+  ```
+
+  或打开「系统设置 → 隐私与安全性 → 安全性」，找到 HotWave 的拦截记录点击「仍要打开」并确认。命令只移除本次下载的隔离属性，不关闭其他应用的 Gatekeeper；请确认安装包来自本仓库 Release。
 - Windows：未签名，SmartScreen 可能提示「更多信息 → 仍要运行」；NSIS 安装包需要 WebView2 运行时（Windows 11 与新版 Windows 10 通常已自带）。
 - Windows 包从 macOS 交叉编译：需要 `cargo-xwin`、`rustup target add x86_64-pc-windows-msvc`、`llvm-rc`（可设 `RC=...`）和 `makensis`，然后执行 `npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis`。
 

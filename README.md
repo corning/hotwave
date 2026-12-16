@@ -53,10 +53,27 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 
 | 平台 | 安装包 | 大小 | 说明 |
 |------|--------|------|------|
-| macOS (x64) | [HotWave-0.2.1-macos-x64.dmg](https://github.com/corning/hotwave/releases/download/v0.2.2/HotWave-0.2.1-macos-x64.dmg) | 3.8 MB | Tauri 2 + Vue 3；未签名 / 未公证，首次打开需右键 →「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/HotWave.app` |
+| macOS (x64) | [HotWave-0.2.1-macos-x64.dmg](https://github.com/corning/hotwave/releases/download/v0.2.2/HotWave-0.2.1-macos-x64.dmg) | 3.8 MB | Tauri 2 + Vue 3；未签名 / 未公证，首次打开请见下方 [macOS 首次打开说明](#macos-首次打开未签名--未公证) |
 | Windows (x64) | [HotWave-0.2.1-windows-x64-setup.exe](https://github.com/corning/hotwave/releases/download/v0.2.2/HotWave-0.2.1-windows-x64-setup.exe) | 2.3 MB | NSIS 安装包；未签名，SmartScreen 可能提示「更多信息 → 仍要运行」；需要 WebView2 运行时（Windows 11 / 新版 Windows 10 自带） |
 
 校验：[SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.2/SHA256SUMS-desktop.txt)。
+
+### macOS 首次打开（未签名 / 未公证）
+
+桌面端 DMG 未签名、未公证，浏览器下载后 macOS 会提示「无法打开 “HotWave”，因为无法验证开发者」。这是 Gatekeeper 对未公证应用的正常拦截，不代表安装包损坏。请先确认安装包来自本仓库 GitHub Releases，然后：
+
+1. 将 DMG 中的 `HotWave.app` 拖到「应用程序」。
+2. 在终端执行：
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/HotWave.app
+   open /Applications/HotWave.app
+   ```
+
+   如果应用还在下载目录或其它位置，把路径换成实际路径即可。
+3. 或者打开「系统设置 → 隐私与安全性 → 安全性」，找到 HotWave 的拦截记录，点击「仍要打开」并确认。
+
+> 在 macOS 15 及更新版本上，右键 →「打开」可能仍会弹出该提示，请使用上面的终端命令或「仍要打开」。该命令只会移除本次下载给 `HotWave.app` 添加的隔离属性（quarantine），不会关闭其他应用的 Gatekeeper 保护；请确认来源可信后再执行。重新下载新版本后可能需要对新的 `.app` 再执行一次。
 
 > **运行时自动安装与更新**：桌面端安装时会检查本机 HotWave 核心运行时（`hotwave` 命令或 `~/.hotwave` 数据目录），并比较 CLI 版本与 npm 上的最新版本。
 > Windows 安装器在安装阶段执行 `npm install -g hotwave@latest`（未安装则安装、已安装但不是最新则更新）；macOS DMG 为拖拽安装、无法执行脚本，桌面端每个版本首次启动时做同样的版本检查与安装/更新。
