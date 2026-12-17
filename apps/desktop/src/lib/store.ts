@@ -13,7 +13,7 @@ export type ThemePref = 'system' | 'light' | 'dark';
 
 const THEME_KEY = 'hw-desktop-theme';
 
-export const CLIENT_VERSION = '0.2.1';
+export const CLIENT_VERSION = '0.2.2';
 
 function storedTheme(): ThemePref {
   try {

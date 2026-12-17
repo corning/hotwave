@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.3
+
+### 核心与 CLI
+
+- 新增 `hotwave plugin`：管理 DSH 简单宿主工具插件（list / install / uninstall / enable / disable / info / registry），安装到 `~/.hotwave/plugins`，默认使用国内 npm 镜像；仅支持导出包入口、依赖 tools/systemPrompt 的简单宿主工具插件。
+- 插件 `systemPrompt.section()` 注册的提示词片段会注入 HotWave 系统提示；插件工具统一加 `dsh_` 前缀；自动检测 Bundle（`dsh.bundle.patch`）与 peerDependencies 版本兼容性并给出告警。
+- 新增 `hotwave ocr status` / `hotwave ocr install`；`hotwave start` 后自动检测并后台安装 OCR 依赖，首次实盘查询缺少 ddddocr 时自动安装并重试一次。
+- OCR 支持 Windows Python（python / python3 / py -3）与 Python 3.10-3.13 检测；自动安装并发去重，状态可通过 `/api/ocr/status` 查看。
+- `requirements.txt` 锁定版本：`ddddocr==1.6.1`、`numpy==2.2.3`、`onnxruntime==1.21.0`、`opencv-python(-headless)==4.11.0.86`、`pillow==10.4.0`（opencv 按平台选择）。
+
+### 桌面端（0.2.2）
+
+- 右侧「快捷入口」改为「帮助中心 → 手机绑定」：在主内容区展示 APP 下载二维码、Tailscale 安装与配对说明，支持生成带有效期倒计时的配对二维码与解绑手机。
+- 设置页显示 OCR（ddddocr）依赖状态与安装按钮；运行时自动安装/修复 OCR 依赖。
+- 保留国内 npm 镜像安装/更新 CLI、本地运行时自动启动与异常提示。
+
+### 客户端安装包
+
+- 桌面端 0.2.2（macOS x64 DMG / Windows x64 NSIS）与手机端 1.0.1（Android APK / HarmonyOS HAP）随 GitHub Release 发布。
+
 ## 0.2.2
 
 ### 核心与 CLI
