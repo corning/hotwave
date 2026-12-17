@@ -523,7 +523,17 @@ Server                                Client
 
 ## 9. 工具清单
 
-默认 29 个。DSH 插件可追加（默认 `dsh_` 前缀）。
+默认 29 个。DSH 简单宿主工具插件可追加（默认 `dsh_` 前缀），用 `hotwave plugin install <包名|本地目录>` 安装（写入 `~/.hotwave/plugins`，npm 源默认 `https://registry.npmmirror.com`，可用 `HOTWAVE_NPM_REGISTRY` 覆盖）：
+
+```bash
+hotwave plugin list                  # 列出插件与兼容性检查结果
+hotwave plugin install <pkg|./dir>   # 安装并启用（重启运行时生效）
+hotwave plugin enable|disable <pkg>  # 启用 / 禁用
+hotwave plugin info <pkg>            # 查看入口与兼容性提示
+hotwave plugin uninstall <pkg>       # 卸载
+```
+
+仅支持“简单宿主工具插件”：包入口导出 Cordis 插件（`apply` 或服务类），只依赖 `tools` / `systemPrompt` 等服务，通过 `tools.register` 注册工具、通过 `systemPrompt.section` 注入提示词片段。**不支持** DSH Bundle 的 `dsh.bundle.patch` / `cordis.patch.yml` 应用、DSH 客户端 UI 插件，以及 `session` / `agent` / `llm` / `fs` / `shell` / `web` 等完整服务；`DSH_PLUGINS` 环境变量仍可作为临时清单（优先于 `~/.hotwave/config/dsh-plugins.json`）。
 
 **行情（9）**：finance_kline、finance_pankou_data、finance_index_data、finance_f10_data、finance_10jqka_hot、finance_eastmoney_hot、market_anomaly、market_big_order、market_analysis。
 

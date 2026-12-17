@@ -44,6 +44,18 @@ import {
   type ConfigSpec,
 } from './common/config-registry.js';
 import { defaultEnvFile, readEnvFile, setEnvValues, unsetEnvValues } from './common/env-file.js';
+import {
+  dshPluginConfigPath,
+  dshPluginsDir,
+  inspectDshPlugin,
+  installDshPlugin,
+  listDshPlugins,
+  packageNameFromInput,
+  pluginRegistry,
+  readDshPluginSpecs,
+  setDshPluginEnabled,
+  uninstallDshPlugin,
+} from './common/dsh-plugins.js';
 
 const require = createRequire(import.meta.url);
 
@@ -482,7 +494,143 @@ function cmdConfigUnset(argv: string[]): void {
   console.log('[unset] ' + restartHint());
 }
 
+
+// ============== DSH 简单宿主工具插件 ==============
+
+function printPluginWarnings(warnings: string[], errors: string[]): void {
+  for (const w of warnings) console.log('  ! ' + w);
+  for (const e of errors) console.log('  ✗ ' + e);
+}
+
+function cmdPluginList(): void {
+  const rows = listDshPlugins();
+  console.log('插件目录: ' + dshPluginsDir());
+  console.log('清单文件: ' + dshPluginConfigPath());
+  console.log('npm 源  : ' + pluginRegistry());
+  console.log('');
+  if (!rows.length) {
+    console.log('尚未安装或配置任何 DSH 插件。');
+    console.log('安装：hotwave plugin install <包名或本地目录>');
+    return;
+  }
+  for (const p of rows) {
+    const state = !p.installed ? '未安装' : p.enabled ? '已启用' : '已禁用';
+    console.log(
+      '  ' + p.package.padEnd(36) + '  ' + state.padEnd(6) +
+        '  ' + (p.version ? 'v' + p.version : '-') +
+        (p.source === 'managed' ? '  (plugins/)' : p.source === 'hotwave' ? '  (内置依赖)' : ''),
+    );
+    printPluginWarnings(p.warnings, p.errors);
+  }
+  console.log('');
+  console.log('提示：修改后运行 hotwave restart 生效；仅支持导出包入口的简单宿主工具插件（不支持 DSH Bundle 的 cordis.patch.yml 与客户端 UI 插件）。');
+}
+
+function cmdPluginInstall(argv: string[]): void {
+  const inputs = argv.filter((a) => !a.startsWith('-'));
+  if (!inputs.length) {
+    console.error('[plugin] 缺少要安装的包名或本地目录');
+    console.error('         用法：hotwave plugin install <包名[@版本] | ./本地目录>');
+    process.exitCode = 1;
+    return;
+  }
+  let failed = false;
+  for (const input of inputs) {
+    console.log('[plugin] 安装 ' + input + '（npm 源：' + pluginRegistry() + '）…');
+    const result = installDshPlugin(input);
+    for (const w of result.warnings) console.log('  ! ' + w);
+    for (const e of result.errors) console.log('  ✗ ' + e);
+    if (result.ok) {
+      console.log('[plugin] 已安装并启用：' + result.packageName + '（重启运行时后生效）');
+    } else {
+      failed = true;
+      console.error('[plugin] 安装失败：' + (result.packageName || input));
+    }
+  }
+  if (failed) process.exitCode = 1;
+}
+
+function cmdPluginUninstall(argv: string[]): void {
+  const names = argv.filter((a) => !a.startsWith('-')).map((n) => packageNameFromInput(n) || n);
+  if (!names.length) {
+    console.error('[plugin] 缺少要卸载的包名');
+    console.error('         用法：hotwave plugin uninstall <包名>');
+    process.exitCode = 1;
+    return;
+  }
+  for (const name of names) {
+    const code = uninstallDshPlugin(name);
+    if (code === 0) console.log('[plugin] 已卸载：' + name + '（重启运行时后生效）');
+    else {
+      console.error('[plugin] 卸载失败：' + name);
+      process.exitCode = 1;
+    }
+  }
+}
+
+function cmdPluginSetEnabled(argv: string[], enabled: boolean): void {
+  const names = argv.filter((a) => !a.startsWith('-'));
+  if (!names.length) {
+    console.error('[plugin] 缺少包名');
+    console.error('         用法：hotwave plugin ' + (enabled ? 'enable' : 'disable') + ' <包名>');
+    process.exitCode = 1;
+    return;
+  }
+  for (const name of names) {
+    const info = inspectDshPlugin(name);
+    if (!info.installed) {
+      console.error('[plugin] 未安装：' + name + '，先执行 hotwave plugin install');
+      process.exitCode = 1;
+      continue;
+    }
+    setDshPluginEnabled(name, enabled);
+    console.log('[plugin] 已' + (enabled ? '启用' : '禁用') + '：' + name + '（重启运行时后生效）');
+  }
+}
+
+function cmdPluginInfo(argv: string[]): void {
+  const name = argv.find((a) => !a.startsWith('-')); 
+  if (!name) {
+    console.error('[plugin] 缺少包名，用法：hotwave plugin info <包名>');
+    process.exitCode = 1;
+    return;
+  }
+  const info = inspectDshPlugin(name);
+  console.log('包名      : ' + info.package);
+  console.log('已安装    : ' + (info.installed ? '是' : '否'));
+  console.log('版本      : ' + (info.version || '-'));
+  console.log('入口      : ' + (info.entry || '-'));
+  console.log('来源      : ' + (info.source === 'managed' ? '~/.hotwave/plugins' : info.source === 'hotwave' ? 'HotWave 内置依赖' : '-'));
+  if (info.bundlePatch) console.log('bundle    : ' + info.bundlePatch + '（不会被应用）');
+  printPluginWarnings(info.warnings, info.errors);
+}
+
+function printPluginHelp(): void {
+  console.log(
+    [
+      'hotwave plugin —— 管理 DSH 简单宿主工具插件',
+      '',
+      '  hotwave plugin list                 列出插件与兼容性检查结果',
+      '  hotwave plugin install <pkg|dir>    安装到一个受管理目录（~/.hotwave/plugins）并启用',
+      '  hotwave plugin uninstall <pkg>      卸载插件并移出清单',
+      '  hotwave plugin enable <pkg>         启用插件',
+      '  hotwave plugin disable <pkg>        禁用插件',
+      '  hotwave plugin info <pkg>           查看插件入口与兼容性提示',
+      '  hotwave plugin registry             查看当前使用的 npm 源',
+      '',
+      '仅支持导出包入口、只依赖 tools/systemPrompt 的简单宿主工具插件：',
+      '  - 不应用 dsh.bundle.patch / cordis.patch.yml；',
+      '  - 不支持 DSH 客户端 UI 插件；',
+      '  - 插件注册的工具统一加 dsh_ 前缀；',
+      '  - 修改后需 hotwave restart 生效。',
+      '',
+      '环境变量：HOTWAVE_NPM_REGISTRY 覆盖 npm 源（默认 ' + pluginRegistry() + '）',
+    ].join('\n'),
+  );
+}
+
 const argv = process.argv.slice(2);
+
 const cmd = argv[0] || 'help';
 
 switch (cmd) {
@@ -516,6 +664,46 @@ switch (cmd) {
   case 'export':
     cmdExport(argv.slice(1));
     break;
+  case 'plugin':
+  case 'plugins': {
+    const sub = argv[1] || 'help';
+    const rest = argv.slice(2);
+    switch (sub) {
+      case 'list':
+      case 'ls':
+        cmdPluginList();
+        break;
+      case 'install':
+      case 'add':
+        cmdPluginInstall(rest);
+        break;
+      case 'uninstall':
+      case 'remove':
+      case 'rm':
+        cmdPluginUninstall(rest);
+        break;
+      case 'enable':
+        cmdPluginSetEnabled(rest, true);
+        break;
+      case 'disable':
+        cmdPluginSetEnabled(rest, false);
+        break;
+      case 'info':
+        cmdPluginInfo(rest);
+        break;
+      case 'registry':
+        console.log(pluginRegistry());
+        break;
+      case 'help':
+      case '--help':
+      case '-h':
+      default:
+        printPluginHelp();
+        if (sub !== 'help' && sub !== '--help' && sub !== '-h') process.exitCode = 1;
+        break;
+    }
+    break;
+  }
   case 'config':
   case 'env':
     if (argv[1] === 'get' || argv[1] === 'show') cmdConfigGet(argv.slice(2));
@@ -560,6 +748,7 @@ switch (cmd) {
         '  unset     取消某项配置（行注释保留，可再次 set 恢复）',
         '  config    列出全部可配置项与当前值',
         '  export    备份本地数据库（可选目标路径）',
+        '  plugin    管理 DSH 简单宿主工具插件（list / install / uninstall / enable / disable / info）',
         '  paths     打印路径解析结果',
         '  doctor    自检（Node / 目录 / 配置 / 端口 / 配对）',
         '',

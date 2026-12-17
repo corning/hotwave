@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { beijingParts } from '../common/market-time.js';
 import { envString } from '../common/config.js';
+import { dshPromptSectionsText } from '../kernel/compat/prompt-sections.js';
 
 const BASE_PROMPT = `你是一名专业的量化交易分析师与投资顾问，专注于 A 股市场。
 
@@ -94,6 +95,12 @@ export function buildSystemPrompt(opts: SystemPromptOptions): string {
           '只做行情分析、风险提示与策略建议；用户明确要求交易时，先提示其创建 STRATEGY.md 并自行确认。',
       );
     }
+  }
+
+  // DSH 简单宿主工具插件通过 systemPrompt.section() 注册的提示词片段
+  const dshSections = dshPromptSectionsText();
+  if (dshSections) {
+    parts.push(`## DSH 插件提示\n${dshSections}`);
   }
 
   parts.push(

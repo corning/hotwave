@@ -8,6 +8,7 @@
  *   ├── .env                配置（API Key / 交易 / 渠道）
  *   ├── workspace/          Agent 工作区（原 hotwave/workspace：SOUL.md / MEMORY.md / memory/ / .heartbeat-state.json）
  *   ├── config/             dsh-plugins.json 等结构化配置
+ *   ├── plugins/            DSH 简单宿主工具插件（npm 安装目录）
  *   ├── sessions/           登录态（eastmoney_trader.session）
  *   ├── venv/               OCR 用的 Python 虚拟环境（ddddocr，hotwave init 创建）
  *   └── logs/               预留：常驻运行日志
@@ -63,6 +64,7 @@ export type HotwavePaths = {
   workspace: string;
   envFile: string;
   config: string;
+  plugins: string;
   sessions: string;
   venv: string;
   logs: string;
@@ -89,6 +91,7 @@ export function hotwavePaths(): HotwavePaths {
     workspace: path.join(home, 'workspace'),
     envFile: path.join(home, '.env'),
     config: path.join(home, 'config'),
+    plugins: path.join(home, 'plugins'),
     sessions: path.join(home, 'sessions'),
     venv: path.join(home, 'venv'),
     logs: path.join(home, 'logs'),
@@ -143,7 +146,7 @@ export function ensureHotwaveHome(opts?: { workspaceDir?: string; quiet?: boolea
   const cwd = opts?.cwd ?? process.cwd();
   const created: string[] = [];
 
-  for (const dir of [p.home, ws, p.config, p.sessions, p.logs, p.data]) {
+  for (const dir of [p.home, ws, p.config, p.plugins, p.sessions, p.logs, p.data]) {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       created.push(dir);
@@ -253,6 +256,7 @@ export function describePaths() {
     row('workspace', ws),
     row('.env', p.envFile),
     row('config', p.config),
+    row('plugins', p.plugins),
     row('sessions', p.sessions),
     row('data', p.data),
     row('ocr venv', p.venv),
