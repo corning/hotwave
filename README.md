@@ -474,7 +474,7 @@ APP: 扫码 → POST /api/pair/redeem { ticket, deviceName, platform }
 
 ### 7.3 桌面端
 
-桌面端位于 [apps/desktop](apps/desktop)，基于 **Tauri 2 + Vue 3**，界面参考 DeepSeek Harness 桌面端的三栏布局与视觉风格，复用同一套 `/api` 契约，包含对话（SSE）、行情与日 K、交易/持仓、简报、监控、日志与设置页面；设置页同样参考 DeepSeek Harness，按分类编辑 `~/.hotwave/.env` 中的全部已登记参数。
+桌面端位于 [apps/desktop](apps/desktop)，基于 **Tauri 2 + Vue 3**，界面参考 DeepSeek Harness 桌面端的三栏布局与视觉风格，复用同一套 `/api` 契约，包含对话（SSE）、行情与日 K、交易/持仓、简报、监控、日志与设置页面；设置页同样参考 DeepSeek Harness，按分类编辑 `~/.hotwave/.env` 中的全部已登记参数。右侧「帮助中心 → 手机绑定」提供 APP 下载二维码、Tailscale 安装及配对说明，并可直接生成带有效期倒计时的配对二维码。
 
 - Rust 侧负责读取 `~/.hotwave/.env` 中的地址与管理员 Token，并代理全部 HTTP / SSE 请求（Token 不进入 WebView，规避 WebView 的 Origin/CORS 限制）；
 - 本机默认直连 `http://127.0.0.1:8791`，远程主机可在设置页填写地址与管理员 Token；

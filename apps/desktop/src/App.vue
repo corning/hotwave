@@ -197,20 +197,16 @@
       </div>
 
       <div class="panel-card">
-        <div class="title">快捷入口</div>
+        <div class="title">帮助中心</div>
         <div style="display: flex; flex-direction: column; gap: 2px">
-          <button class="nav-item" @click="selectView('chat')">
-            <AppIcon name="chat" :size="15" /><span>开始对话</span>
-          </button>
-          <button class="nav-item" @click="selectView('market')">
-            <AppIcon name="market" :size="15" /><span>查看行情</span>
-          </button>
-          <button class="nav-item" @click="selectView('reports')">
-            <AppIcon name="reports" :size="15" /><span>今日简报</span>
+          <button class="nav-item" @click="helpOpen = true">
+            <AppIcon name="phone" :size="15" /><span>手机绑定</span>
           </button>
         </div>
       </div>
     </aside>
+
+    <PhonePairingHelp :open="helpOpen" @close="helpOpen = false" />
 
     <div class="toasts">
       <div v-for="t in store.toasts" :key="t.id" class="toast" :class="t.type">{{ t.message }}</div>
@@ -228,11 +224,13 @@ import ReportsView from './views/ReportsView.vue';
 import MonitorView from './views/MonitorView.vue';
 import LogsView from './views/LogsView.vue';
 import SettingsView from './views/SettingsView.vue';
+import PhonePairingHelp from './components/PhonePairingHelp.vue';
 import { applyTheme, initDesktop, refreshAgent, refreshOverview, refreshRuntime, retryRuntime, selectView, store } from './lib/store';
 import type { ViewId } from './lib/store';
 import { fmtMoney } from './lib/format';
 
 const chatRef = ref<InstanceType<typeof ChatView> | null>(null);
+const helpOpen = ref(false);
 
 const navItems: Array<{ id: ViewId; label: string; icon: string; title: string; sub: string }> = [
   { id: 'chat', label: '对话', icon: 'chat', title: '对话', sub: '与 HotWave Agent 对话投研、交易与监控' },
@@ -302,6 +300,7 @@ function onGlobalKeydown(e: KeyboardEvent) {
 }
 
 onMounted(async () => {
+  if (new URLSearchParams(window.location.search).get('help')) helpOpen.value = true;
   await initDesktop();
   mq = window.matchMedia('(prefers-color-scheme: dark)');
   mq.addEventListener('change', onMediaChange);
