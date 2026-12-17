@@ -178,8 +178,8 @@ export async function installRuntime(): Promise<boolean> {
   store.runtimeInstall = {
     state: 'installing',
     message: isUpdate
-      ? `正在更新 HotWave 运行时${store.runtimeEnv?.latestVersion ? `到 v${store.runtimeEnv.latestVersion}` : '到最新版'}（npm install -g hotwave@latest）…`
-      : '正在安装 HotWave 运行时（npm install -g hotwave@latest）…',
+      ? `正在更新 HotWave 运行时${store.runtimeEnv?.latestVersion ? `到 v${store.runtimeEnv.latestVersion}` : '到最新版'}（npm install -g hotwave@latest --registry=https://registry.npmmirror.com）…`
+      : '正在安装 HotWave 运行时（npm install -g hotwave@latest --registry=https://registry.npmmirror.com）…',
   };
   toast(
     isUpdate
@@ -265,6 +265,59 @@ export async function restartRuntime(): Promise<boolean> {
   }
 }
 
+export function isLocalRuntime(): boolean {
+  try {
+    const host = new URL(store.config.baseUrl).hostname.toLowerCase();
+    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
+  } catch {
+    return true;
+  }
+}
+
+/** 启动本机 HotWave 运行时（未启动时由 Rust 调用 hotwave start，已在运行时不会重复启动）。 */
+export async function startRuntime(): Promise<boolean> {
+  if (!isTauri) {
+    toast('浏览器预览模式不支持启动运行时', 'error');
+    return false;
+  }
+  if (store.runtimeInstall.state === 'installing') return false;
+  store.runtimeInstall = { state: 'installing', message: '正在启动 HotWave 运行时并连接…' };
+  try {
+    const r = await restartHotwaveRuntime();
+    if (r.ok) {
+      store.runtimeRestartPending = false;
+      store.runtimeInstall = { state: 'installed', message: r.message };
+      await refreshRuntime();
+      toast(r.message || '运行时已启动', 'success', 4000);
+      return true;
+    }
+    store.runtimeInstall = {
+      state: 'error',
+      message: `${r.message}${r.output ? '：' + r.output.slice(-300) : ''}`,
+    };
+    toast(r.message || '启动运行时失败', 'error', 7000);
+    return false;
+  } catch (e) {
+    store.runtimeInstall = { state: 'error', message: `启动 HotWave 运行时失败：${String(e)}` };
+    toast('启动 HotWave 运行时失败', 'error', 6000);
+    return false;
+  }
+}
+
+/** 离线横幅/设置页的「重试」：按当前状态选择安装/更新 CLI 或启动本地运行时。 */
+export async function retryRuntime(): Promise<boolean> {
+  const env = store.runtimeEnv;
+  if (env && (!env.installed || env.updateAvailable)) {
+    const ok = await installRuntime();
+    if (!ok) return false;
+    if (!store.online && isLocalRuntime()) return startRuntime();
+    return true;
+  }
+  if (isLocalRuntime()) return startRuntime();
+  await refreshRuntime();
+  return store.online;
+}
+
 export async function initDesktop() {
   const params = new URLSearchParams(window.location.search);
   const themeParam = params.get('theme');
@@ -284,6 +337,7 @@ export async function initDesktop() {
   // 安装/首次启动检查：未安装则安装；已安装但不是最新版则更新到最新版。
   // 每个桌面端版本首次启动都会检查一次（即使运行时在线），之后仅在运行时不可用时检查。
   if (isTauri) {
+    const localRuntime = isLocalRuntime();
     let firstCheckForThisVersion = true;
     try {
       firstCheckForThisVersion = localStorage.getItem('hw-runtime-checked-version') !== CLIENT_VERSION;
@@ -302,10 +356,17 @@ export async function initDesktop() {
       const env = store.runtimeEnv;
       if (env) {
         if (!env.installed) {
-          void installRuntime();
+          await installRuntime();
         } else if (env.updateAvailable && firstCheckForThisVersion) {
-          void installRuntime();
+          await installRuntime();
         }
+      }
+    }
+    // 没有配置远程服务器地址（baseUrl 为本机回环）且本地运行时尚未启动时，自动启动并连接。
+    if (localRuntime && !store.online) {
+      const env = store.runtimeEnv;
+      if (!env || env.installed) {
+        await startRuntime();
       }
     }
   }

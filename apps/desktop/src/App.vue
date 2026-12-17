@@ -39,7 +39,7 @@
           <span class="status-text">
             {{
               store.runtimeInstall.state === 'installing'
-                ? '正在安装/更新 HotWave 运行时…'
+                ? '正在处理 HotWave 运行时…'
                 : store.online
                   ? `运行时在线 · v${store.health?.version || ''}`
                   : '运行时未连接'
@@ -94,31 +94,31 @@
           {{ store.runtimeInstall.message || '正在安装/更新 HotWave 运行时…' }}
         </span>
         <span v-else-if="store.runtimeInstall.state === 'installed'">
-          HotWave 运行时已安装，但服务尚未启动。请在终端执行
-          <code>hotwave start</code>，或在
+          无法连接 HotWave 运行时（{{ store.config.baseUrl }}）。请确认主机运行时已启动
+          （<code>hotwave start</code>），或在
           <button class="icon-btn-like" @click="selectView('settings')">设置</button>
-          中查看运行时状态。
+          中检查地址与 Token。
         </span>
         <span v-else-if="store.runtimeInstall.state === 'error'">
-          HotWave 运行时自动安装失败：{{ store.runtimeInstall.message }}
+          {{ store.runtimeInstall.message }}
         </span>
         <span v-else>
-          无法连接 HotWave 运行时（{{ store.config.baseUrl }}）。请先在主机执行
-          <code>hotwave start</code>，或在
+          无法连接 HotWave 运行时（{{ store.config.baseUrl }}）。请确认主机运行时已启动
+          （<code>hotwave start</code>），或在
           <button class="icon-btn-like" @click="selectView('settings')">设置</button>
           中修改地址。
         </span>
         <button
           v-if="
-            (store.runtimeInstall.state === 'error' || store.runtimeInstall.state === 'idle') &&
-            store.runtimeEnv &&
-            (!store.runtimeEnv.installed || store.runtimeEnv.updateAvailable)
+            store.runtimeInstall.state === 'error' ||
+            store.runtimeInstall.state === 'installed' ||
+            (store.runtimeInstall.state === 'idle' && store.runtimeEnv)
           "
           class="icon-btn-like"
           style="margin-left: auto"
           @click="retryInstall"
         >
-          重试安装
+          重试
         </button>
       </div>
 
@@ -228,7 +228,7 @@ import ReportsView from './views/ReportsView.vue';
 import MonitorView from './views/MonitorView.vue';
 import LogsView from './views/LogsView.vue';
 import SettingsView from './views/SettingsView.vue';
-import { applyTheme, initDesktop, installRuntime, refreshAgent, refreshOverview, refreshRuntime, selectView, store } from './lib/store';
+import { applyTheme, initDesktop, refreshAgent, refreshOverview, refreshRuntime, retryRuntime, selectView, store } from './lib/store';
 import type { ViewId } from './lib/store';
 import { fmtMoney } from './lib/format';
 
@@ -280,8 +280,7 @@ function newChat() {
 }
 
 async function retryInstall() {
-  selectView('settings');
-  await installRuntime();
+  await retryRuntime();
 }
 
 let timers: ReturnType<typeof setInterval>[] = [];

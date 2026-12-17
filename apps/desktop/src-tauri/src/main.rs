@@ -24,6 +24,9 @@ use url::Url;
 
 const DEFAULT_BASE_URL: &str = "http://127.0.0.1:8791";
 
+/// 安装/更新 HotWave CLI 时使用的国内 npm 镜像，避免国内网络访问 npmjs 缓慢
+const NPM_REGISTRY: &str = "https://registry.npmmirror.com";
+
 #[derive(Clone)]
 struct Config {
     base_url: String,
@@ -666,7 +669,8 @@ fn tool_output(tool: &Path, args: &[&str]) -> Result<std::process::Output, std::
 }
 
 fn run_npm_install_global(npm: &Path) -> Result<String, (Option<i32>, String)> {
-    match tool_output(npm, &["install", "-g", "hotwave@latest"]) {
+    let registry_arg = format!("--registry={}", NPM_REGISTRY);
+    match tool_output(npm, &["install", "-g", "hotwave@latest", &registry_arg]) {
         Ok(out) => {
             let mut text = String::from_utf8_lossy(&out.stdout).to_string();
             let err = String::from_utf8_lossy(&out.stderr);
@@ -715,7 +719,8 @@ fn cli_version(cli: &Path) -> Option<String> {
 }
 
 fn npm_latest_version(npm: &Path) -> Option<String> {
-    let out = tool_output(npm, &["view", "hotwave", "version", "--json"]).ok()?;
+    let registry_arg = format!("--registry={}", NPM_REGISTRY);
+    let out = tool_output(npm, &["view", "hotwave", "version", "--json", &registry_arg]).ok()?;
     if !out.status.success() {
         return None;
     }
@@ -1005,6 +1010,7 @@ async fn restart_hotwave_runtime(state: State<'_, AppState>) -> Result<RuntimeAc
     let log_path = home.join("logs").join("desktop-runtime.log");
     let lock_path = home.join("runtime.lock");
     let old_pid = read_lock_pid(&lock_path).filter(|p| pid_alive(*p));
+    let was_running = old_pid.is_some();
     let health_url = local_health_url(&cfg);
 
     let client = match reqwest::Client::builder()
@@ -1118,7 +1124,11 @@ async fn restart_hotwave_runtime(state: State<'_, AppState>) -> Result<RuntimeAc
         if healthy {
             return Ok(RuntimeActionResult {
                 ok: true,
-                message: "运行时已重启，新配置已生效".to_string(),
+                message: if was_running {
+                    "运行时已重启，新配置已生效".to_string()
+                } else {
+                    "运行时已启动，已连接".to_string()
+                },
                 output: String::new(),
             });
         }

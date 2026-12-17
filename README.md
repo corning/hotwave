@@ -76,8 +76,10 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 > 在 macOS 15 及更新版本上，右键 →「打开」可能仍会弹出该提示，请使用上面的终端命令或「仍要打开」。该命令只会移除本次下载给 `HotWave.app` 添加的隔离属性（quarantine），不会关闭其他应用的 Gatekeeper 保护；请确认来源可信后再执行。重新下载新版本后可能需要对新的 `.app` 再执行一次。
 
 > **运行时自动安装与更新**：桌面端安装时会检查本机 HotWave 核心运行时（`hotwave` 命令或 `~/.hotwave` 数据目录），并比较 CLI 版本与 npm 上的最新版本。
-> Windows 安装器在安装阶段执行 `npm install -g hotwave@latest`（未安装则安装、已安装但不是最新则更新）；macOS DMG 为拖拽安装、无法执行脚本，桌面端每个版本首次启动时做同样的版本检查与安装/更新。
-> 自动安装/更新依赖本机已有 Node.js 22+（npm）与网络；未检测到 npm 时会提示先安装 Node.js。
+> Windows 安装器在安装阶段执行 `npm install -g hotwave@latest --registry=https://registry.npmmirror.com`（未安装则安装、已安装但不是最新则更新）；macOS DMG 为拖拽安装、无法执行脚本，桌面端每个版本首次启动时做同样的版本检查与安装/更新。
+> 安装/更新统一使用国内 npm 镜像 `--registry=https://registry.npmmirror.com`，依赖本机已有 Node.js 22+（npm）与网络；未检测到 npm 时会提示先安装 Node.js。
+>
+> **本地运行时自动启动**：如果未在设置页配置远程服务器地址（运行时地址为本机回环地址），桌面端启动时会检查本地 HotWave 运行时是否已启动；未启动则自动执行 `hotwave start`，等待健康检查通过后连接（CLI 未安装或不是最新时会先安装/更新）。配置了远程地址时不会自动启动本地运行时。
 
 安装包统一托管在 GitHub Releases（仓库内不再存放二进制安装包）；发布新版本时上传对应 Release 资产并同步更新本页链接与二维码即可。
 

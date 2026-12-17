@@ -162,7 +162,8 @@
                   {{ store.runtimeInstall.message }}
                 </div>
                 <div class="muted" style="font-size: 12px; margin-top: 6px">
-                  未检测到 HotWave 时自动安装；已安装但不是最新版本时自动更新（<code>npm install -g hotwave@latest</code>，需要 Node.js 22+ 与网络）。Windows 安装器在安装阶段会直接安装/更新到最新版。
+                  未检测到 HotWave 时自动安装；已安装但不是最新版本时自动更新（<code>npm install -g hotwave@latest --registry=https://registry.npmmirror.com</code>，使用国内 npm 镜像，需要 Node.js 22+ 与网络）。Windows 安装器在安装阶段会直接安装/更新到最新版。
+                  未配置远程服务器地址（运行时地址为本机回环）且本地运行时未启动时，桌面端启动会自动执行 <code>hotwave start</code> 并连接。
                 </div>
               </div>
             </template>

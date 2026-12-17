@@ -34,10 +34,11 @@
 桌面端只是客户端，业务逻辑在核心运行时 `hotwave` 中。为了避免用户装完桌面端后无法使用，安装/首次启动时会检查本机是否已安装运行时：
 
 - **检测依据**：`hotwave` 命令（PATH / npm 全局目录）、`~/.hotwave` 数据目录、或运行时已在线，任一成立即视为已安装；同时检测 npm 与 Node.js 版本。
-- **版本比较**：运行 `hotwave --version` 与 `npm view hotwave version` 比较已安装版本和 npm 最新版本；不是最新版时标记为可更新。
-- **Windows（NSIS 安装器）**：`src-tauri/nsis/hooks.nsh` 的 `NSIS_HOOK_POSTINSTALL` 在安装阶段直接执行 `npm install -g hotwave@latest`（未安装则安装、已安装但不是最新则更新）；没有 npm 时弹窗提示先安装 Node.js 22+。
-- **macOS（DMG）**：DMG 拖拽安装无法执行脚本，桌面端每个版本首次启动时都会检查一次（即使运行时在线）：未安装则自动安装，已安装但不是最新版则自动执行 `npm install -g hotwave@latest` 更新；之后运行时不可用时也会检查。状态与「更新 HotWave」按钮显示在离线横幅与「设置 → HotWave 运行时」中，可手动重试。
-- 自动安装/更新需要本机已有 Node.js 22+ 与 npm，以及访问 npm registry 的网络。若运行时已安装但未启动，按提示执行 `hotwave start` 即可。
+- **版本比较**：运行 `hotwave --version` 与 `npm view hotwave version --registry=https://registry.npmmirror.com` 比较已安装版本和 npm 最新版本；不是最新版时标记为可更新。
+- **Windows（NSIS 安装器）**：`src-tauri/nsis/hooks.nsh` 的 `NSIS_HOOK_POSTINSTALL` 在安装阶段直接执行 `npm install -g hotwave@latest --registry=https://registry.npmmirror.com`（未安装则安装、已安装但不是最新则更新）；没有 npm 时弹窗提示先安装 Node.js 22+。
+- **macOS（DMG）**：DMG 拖拽安装无法执行脚本，桌面端每个版本首次启动时都会检查一次（即使运行时在线）：未安装则自动安装，已安装但不是最新版则自动执行 `npm install -g hotwave@latest --registry=https://registry.npmmirror.com` 更新；之后运行时不可用时也会检查。状态与「更新 HotWave」按钮显示在离线横幅与「设置 → HotWave 运行时」中，可手动重试。
+- 自动安装/更新统一附加 `--registry=https://registry.npmmirror.com`（国内 npm 镜像），需要本机已有 Node.js 22+ 与 npm 以及网络。
+- **本地运行时自动启动**：桌面端启动时会先做健康检查；如果未在设置页配置远程服务器地址（运行时地址解析为 `127.0.0.1` / `localhost` / `::1` 等回环地址）且本地运行时未启动，会自动执行 `hotwave start` 并等待健康检查通过后连接；CLI 未安装或不是最新时会先安装/更新。如果配置了远程地址（例如 Tailscale 域名或其它主机 IP），不会自动启动本地运行时，仅连接远程主机。
 
 ## 设置页：分类编辑 `.env`
 
