@@ -84,6 +84,27 @@
             <span v-if="pairStatus?.paired" class="tag accent">
               已绑定：{{ pairStatus.device?.name || '手机' }}
             </span>
+            <button
+              v-if="pairStatus?.paired"
+              class="btn small"
+              :disabled="unpairing || generating"
+              @click="confirmUnpair = true"
+            >
+              <AppIcon name="x" :size="12" />解绑手机
+            </button>
+          </div>
+          <div
+            v-if="pairStatus?.paired && confirmUnpair"
+            class="alert"
+            style="margin-top: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap"
+          >
+            <span>确认解除当前手机绑定？解绑后该设备密钥立即失效。</span>
+            <button class="btn small" :disabled="unpairing" @click="unpairPhone">
+              {{ unpairing ? '解绑中…' : '确认解绑' }}
+            </button>
+            <button class="btn ghost small" :disabled="unpairing" @click="confirmUnpair = false">
+              取消
+            </button>
           </div>
           <div v-if="ticketError" class="alert error" style="margin-top: 10px">{{ ticketError }}</div>
           <div v-if="ticket" class="pair-qr-box" :class="{ expired }">
@@ -96,7 +117,7 @@
             </div>
           </div>
           <div v-if="!ticket && !ticketError" class="help-hint" style="margin-top: 10px">
-            需要主机运行时在线；如果已经绑定过手机，请先在主机执行 <code>hotwave unpair</code>。
+            需要主机运行时在线；如果已经绑定过手机，可点击上方「解绑手机」后再生成配对码。
           </div>
         </section>
       </div>
@@ -110,6 +131,7 @@ import QRCode from 'qrcode';
 import AppIcon from './AppIcon.vue';
 import { callRaw } from '../lib/api';
 import { errorText } from '../lib/format';
+import { toast } from '../lib/store';
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
@@ -142,6 +164,8 @@ const generating = ref(false);
 const ticketError = ref('');
 const now = ref(Date.now());
 const pairStatus = ref<any | null>(null);
+const unpairing = ref(false);
+const confirmUnpair = ref(false);
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
 
 const remainingMs = computed(() =>
@@ -232,6 +256,29 @@ async function generateTicket() {
   }
 }
 
+async function unpairPhone() {
+  if (unpairing.value) return;
+  unpairing.value = true;
+  try {
+    const r = await callRaw('POST', '/api/pair/unpair', { body: {} });
+    if (r && r.ok === true) {
+      ticket.value = null;
+      ticketQr.value = '';
+      ticketError.value = '';
+      stopCountdown();
+      confirmUnpair.value = false;
+      await refreshPairStatus();
+      toast('已解除手机绑定', 'success');
+    } else {
+      toast(String(r?.error || '解绑手机失败'), 'error');
+    }
+  } catch (e) {
+    toast(errorText(e), 'error');
+  } finally {
+    unpairing.value = false;
+  }
+}
+
 function close() {
   emit('close');
 }
@@ -240,6 +287,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
+      confirmUnpair.value = false;
       void loadDownloads();
       void refreshPairStatus();
       startCountdown();
@@ -249,6 +297,8 @@ watch(
       ticketQr.value = '';
       ticketError.value = '';
       generating.value = false;
+      unpairing.value = false;
+      confirmUnpair.value = false;
     }
   },
 );
