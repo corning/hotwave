@@ -15,6 +15,7 @@ import { TradeRouter } from '../trader/router.js';
 import { runtimeState } from './state.js';
 import { beijingDateStr, beijingDayEndUtc, beijingDayStartUtc } from '../common/market-time.js';
 import { authorizeHttp, type AuthContext } from './auth.js';
+import { ensureOcrRuntime, ocrStatusSummary } from '../common/ocr.js';
 
 export type ApiDeps = {
   runtime: Runtime;
@@ -200,6 +201,20 @@ export async function handleClientApi(
   if (p === '/api/chat/abort' && method === 'POST') {
     await deps.agent.abort?.();
     ok(res, { aborted: true });
+    return true;
+  }
+
+  // ---- OCR（实盘验证码识别依赖） ----
+  if (p === '/api/ocr/status' && method === 'GET') {
+    ok(res, await ocrStatusSummary());
+    return true;
+  }
+  if (p === '/api/ocr/install' && method === 'POST') {
+    // 后台安装/补齐 ddddocr 依赖（幂等，并发调用共享同一任务）；用 /api/ocr/status 查看进度
+    void ensureOcrRuntime({ quiet: true }).catch((e) => {
+      console.warn('[ocr] 手动安装触发失败：' + ((e as Error)?.message ?? e));
+    });
+    ok(res, { started: true });
     return true;
   }
 

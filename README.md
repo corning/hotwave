@@ -402,7 +402,7 @@ hotwave set TRADE_MODE=live LIVE_TRADE_ENABLED=true
 说明：
 
 - 账号密码只用于登录东方财富网页交易接口（`https://jywg.18.cn`），仅存本机 `~/.hotwave/.env`（文件权限 `600`），不会上传到任何地方，也不会随 npm 包分发。
-- 首次登录需要识别验证码，主机需执行过 `hotwave init` 安装 ddddocr；登录会话缓存在 `~/.hotwave/sessions/eastmoney_trader.session`（25 分钟有效，过期自动重新登录）。
+- 首次登录需要识别验证码，需要 ddddocr 环境：`hotwave start` 启动后会自动检测并在后台创建 `~/.hotwave/venv`、安装 `requirements.txt` 中锁定版本的 ddddocr 依赖（也可手动执行 `hotwave ocr install`）；首次实盘查询时若依赖尚未就绪会自动安装并重试一次。登录会话缓存在 `~/.hotwave/sessions/eastmoney_trader.session`（25 分钟有效，过期自动重新登录）。
 - **只查询资金/持仓不需要打开实盘开关**：`GET /api/account/summary?mode=live` 会用同一套账号读取真实资产；`TRADE_MODE` + `LIVE_TRADE_ENABLED` 只决定是否允许下单。
 - 未配置账号时，实盘相关接口返回 `未配置交易账户`，模拟盘不受影响。
 - 请务必先在模拟盘验证策略；实盘风险自负。
@@ -425,7 +425,7 @@ hotwave set TRADE_MODE=live LIVE_TRADE_ENABLED=true
 
 渠道变量见 `.env.example`：TELEGRAM_*、FEISHU_*、DINGTALK_*、WECHAT_*，以及 `CHANNELS_ENABLED`、`CHANNELS`。
 
-OCR：`HOTWAVE_PYTHON` 指定解释器，`HOTWAVE_PIP_INDEX` 指定 pip 源。
+OCR：`HOTWAVE_PYTHON` 指定解释器，`HOTWAVE_PIP_INDEX` 指定 pip 源。`requirements.txt` 已锁定 `ddddocr==1.6.1` / `numpy==2.2.3` / `onnxruntime==1.21.0` / `opencv-python(-headless)==4.11.0.86` / `pillow==10.4.0`（Python 3.10-3.13 的预编译 wheel）；运行 `hotwave ocr status` 查看状态，`hotwave ocr install` 手动安装/修复。
 
 ## 7. 客户端接入（APP / 桌面端）
 

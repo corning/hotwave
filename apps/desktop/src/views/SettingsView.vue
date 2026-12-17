@@ -121,6 +121,57 @@
                   <div class="v mono">{{ store.runtimeEnv?.nodeVersion || '未找到' }}</div>
                   <div class="k">npm</div>
                   <div class="v mono">{{ store.runtimeEnv?.npmPath || '未找到' }}</div>
+                  <div class="k">OCR（实盘验证码）</div>
+                  <div class="v">
+                    <span
+                      class="status-dot"
+                      :class="ocrStatus ? (ocrStatus.ready ? 'online' : 'offline') : ''"
+                      style="display: inline-block; margin-right: 6px"
+                    ></span>
+                    {{
+                      !store.online
+                        ? '运行时未连接'
+                        : ocrStatus
+                          ? ocrStatus.ready
+                            ? '已就绪'
+                            : ocrStatus.install?.state === 'installing' || ocrStatus.install?.state === 'checking'
+                              ? '正在安装/检测依赖…'
+                              : '未就绪'
+                          : '未检测'
+                    }}
+                    <span v-if="ocrStatus?.ddddocr && ocrStatus.ddddocr !== 'missing'" class="muted">
+                      · ddddocr {{ ocrStatus.ddddocr }}
+                    </span>
+                    <span v-if="ocrStatus?.python" class="muted mono" style="margin-left: 6px">· {{ ocrStatus.python }}</span>
+                  </div>
+                </div>
+                <div v-if="ocrStatus && !ocrStatus.ready" class="muted" style="font-size: 12px; margin-top: 8px">
+                  查询实盘账户需要 ddddocr 识别验证码；运行时启动时会自动安装，也可点击下方按钮立即安装。
+                </div>
+                <div v-if="ocrStatus?.install?.detail" class="muted" style="font-size: 12px; margin-top: 4px">
+                  {{ ocrStatus.install.detail }}
+                </div>
+                <div style="display: flex; gap: 8px; margin-top: 8px">
+                  <button
+                    class="btn small"
+                    :disabled="!store.online || ocrRefreshing"
+                    @click="loadOcrStatus"
+                  >
+                    {{ ocrRefreshing ? '检测中…' : '检测 OCR' }}
+                  </button>
+                  <button
+                    v-if="ocrStatus && !ocrStatus.ready"
+                    class="btn small primary"
+                    :disabled="
+                      !store.online ||
+                      ocrInstalling ||
+                      ocrStatus.install?.state === 'installing' ||
+                      ocrStatus.install?.state === 'checking'
+                    "
+                    @click="installOcr"
+                  >
+                    {{ ocrStatus.install?.state === 'installing' ? '安装中…' : '安装 OCR 依赖' }}
+                  </button>
                 </div>
                 <div style="display: flex; gap: 8px; margin-top: 12px">
                   <button
@@ -381,9 +432,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import AppIcon from '../components/AppIcon.vue';
-import { isTauri, readHotwaveEnv, saveConfig, writeHotwaveEnv, type HotwaveEnvView } from '../lib/api';
+import { callRaw, isTauri, readHotwaveEnv, saveConfig, writeHotwaveEnv, type HotwaveEnvView } from '../lib/api';
 import { CONFIG_SPECS, configGroupOrder, validateConfigValue, type ConfigSpec } from '../lib/hotwaveConfig';
 import { errorText } from '../lib/format';
 import {
@@ -398,6 +449,10 @@ import {
 } from '../lib/store';
 
 const section = ref<string>('desktop');
+const ocrStatus = ref<any | null>(null);
+const ocrRefreshing = ref(false);
+const ocrInstalling = ref(false);
+let ocrPollTimer: ReturnType<typeof setInterval> | null = null;
 const themes = [
   { id: 'system' as const, label: '跟随系统' },
   { id: 'light' as const, label: '浅色' },
@@ -661,11 +716,54 @@ async function doRestart() {
   await restartRuntime();
 }
 
+async function loadOcrStatus() {
+  if (!store.online) {
+    ocrStatus.value = null;
+    return;
+  }
+  ocrRefreshing.value = true;
+  try {
+    const r = await callRaw('GET', '/api/ocr/status');
+    if (r && r.ok === true) ocrStatus.value = r.payload;
+    else ocrStatus.value = null;
+  } catch {
+    ocrStatus.value = null;
+  } finally {
+    ocrRefreshing.value = false;
+  }
+}
+
+async function installOcr() {
+  if (!store.online || ocrInstalling.value) return;
+  ocrInstalling.value = true;
+  try {
+    const r = await callRaw('POST', '/api/ocr/install', { body: {} });
+    if (r && r.ok === true) {
+      toast('已开始安装 OCR 依赖（首次需要下载约 100MB，请稍候）', 'info', 5000);
+      await loadOcrStatus();
+    } else {
+      toast(String(r?.error || '启动 OCR 安装失败'), 'error');
+    }
+  } catch (e) {
+    toast(errorText(e), 'error');
+  } finally {
+    ocrInstalling.value = false;
+  }
+}
+
 onMounted(() => {
   baseUrl.value = store.config.baseUrl || 'http://127.0.0.1:8791';
   const sectionParam = new URLSearchParams(window.location.search).get('section');
   if (sectionParam) section.value = sectionParam;
   if (isTauri) void checkRuntimeInstall();
   void reloadEnv();
+  void loadOcrStatus();
+  ocrPollTimer = setInterval(() => {
+    if (store.online) void loadOcrStatus();
+  }, 4000);
+});
+
+onBeforeUnmount(() => {
+  if (ocrPollTimer) clearInterval(ocrPollTimer);
 });
 </script>
