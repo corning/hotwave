@@ -130,6 +130,7 @@
         <MonitorView v-if="store.view === 'monitor'" />
         <LogsView v-if="store.view === 'logs'" />
         <SettingsView v-if="store.view === 'settings'" />
+        <PairingView v-if="store.view === 'pair'" />
       </div>
     </div>
 
@@ -199,14 +200,12 @@
       <div class="panel-card">
         <div class="title">帮助中心</div>
         <div style="display: flex; flex-direction: column; gap: 2px">
-          <button class="nav-item" @click="helpOpen = true">
+          <button class="nav-item" :class="{ active: store.view === 'pair' }" @click="selectView('pair')">
             <AppIcon name="phone" :size="15" /><span>手机绑定</span>
           </button>
         </div>
       </div>
     </aside>
-
-    <PhonePairingHelp :open="helpOpen" @close="helpOpen = false" />
 
     <div class="toasts">
       <div v-for="t in store.toasts" :key="t.id" class="toast" :class="t.type">{{ t.message }}</div>
@@ -224,13 +223,12 @@ import ReportsView from './views/ReportsView.vue';
 import MonitorView from './views/MonitorView.vue';
 import LogsView from './views/LogsView.vue';
 import SettingsView from './views/SettingsView.vue';
-import PhonePairingHelp from './components/PhonePairingHelp.vue';
+import PairingView from './views/PairingView.vue';
 import { applyTheme, initDesktop, refreshAgent, refreshOverview, refreshRuntime, retryRuntime, selectView, store } from './lib/store';
 import type { ViewId } from './lib/store';
 import { fmtMoney } from './lib/format';
 
 const chatRef = ref<InstanceType<typeof ChatView> | null>(null);
-const helpOpen = ref(false);
 
 const navItems: Array<{ id: ViewId; label: string; icon: string; title: string; sub: string }> = [
   { id: 'chat', label: '对话', icon: 'chat', title: '对话', sub: '与 HotWave Agent 对话投研、交易与监控' },
@@ -242,9 +240,11 @@ const navItems: Array<{ id: ViewId; label: string; icon: string; title: string; 
 ];
 
 const currentView = computed(() => {
-  const found = [...navItems, { id: 'settings' as ViewId, label: '设置', icon: 'settings', title: '设置', sub: '连接、外观与关于' }].find(
-    (i) => i.id === store.view,
-  );
+  const found = [
+    ...navItems,
+    { id: 'settings' as ViewId, label: '设置', icon: 'settings', title: '设置', sub: '连接、外观与关于' },
+    { id: 'pair' as ViewId, label: '手机绑定', icon: 'phone', title: '手机绑定', sub: '下载 APP、Tailscale 与配对二维码' },
+  ].find((i) => i.id === store.view);
   return found || navItems[0];
 });
 
@@ -300,7 +300,6 @@ function onGlobalKeydown(e: KeyboardEvent) {
 }
 
 onMounted(async () => {
-  if (new URLSearchParams(window.location.search).get('help')) helpOpen.value = true;
   await initDesktop();
   mq = window.matchMedia('(prefers-color-scheme: dark)');
   mq.addEventListener('change', onMediaChange);

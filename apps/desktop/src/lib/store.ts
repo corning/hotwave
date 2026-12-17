@@ -1,7 +1,7 @@
 import { reactive } from 'vue';
 import { callRaw, checkHotwave, getConfig, installHotwave, isTauri, restartHotwaveRuntime, type ConfigView, type HotwaveEnv } from './api';
 
-export type ViewId = 'chat' | 'market' | 'portfolio' | 'reports' | 'monitor' | 'logs' | 'settings';
+export type ViewId = 'chat' | 'market' | 'portfolio' | 'reports' | 'monitor' | 'logs' | 'settings' | 'pair';
 
 export interface ToastItem {
   id: number;
@@ -139,7 +139,7 @@ export async function refreshUnread() {
   }
 }
 
-const VIEW_IDS: ViewId[] = ['chat', 'market', 'portfolio', 'reports', 'monitor', 'logs', 'settings'];
+const VIEW_IDS: ViewId[] = ['chat', 'market', 'portfolio', 'reports', 'monitor', 'logs', 'settings', 'pair'];
 
 export async function checkRuntimeInstall() {
   if (!isTauri) return;
