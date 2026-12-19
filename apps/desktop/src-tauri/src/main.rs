@@ -11,6 +11,7 @@
 use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -803,6 +804,35 @@ fn clean_version(raw: &str) -> Option<String> {
     }
 }
 
+/// 比较两个 HotWave 版本号（x.y.z[-pre]）；用于避免本地构建版本高于 npm 最新版时被“更新”降级。
+fn compare_versions(a: &str, b: &str) -> Ordering {
+    let split = |s: &str| {
+        let s = s.trim().trim_start_matches('v');
+        let (core, pre) = s.split_once('-').unwrap_or((s, ""));
+        let nums: Vec<u64> = core
+            .split('.')
+            .map(|p| p.parse::<u64>().unwrap_or(0))
+            .collect();
+        (nums, pre.to_string())
+    };
+    let (an, ap) = split(a);
+    let (bn, bp) = split(b);
+    for i in 0..an.len().max(bn.len()) {
+        let x = an.get(i).copied().unwrap_or(0);
+        let y = bn.get(i).copied().unwrap_or(0);
+        match x.cmp(&y) {
+            Ordering::Equal => {}
+            ord => return ord,
+        }
+    }
+    match (ap.is_empty(), bp.is_empty()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => ap.cmp(&bp),
+    }
+}
+
 fn cli_version(cli: &Path) -> Option<String> {
     let out = tool_output(cli, &["--version"]).ok()?;
     if !out.status.success() {
@@ -859,7 +889,7 @@ async fn check_hotwave(state: State<'_, AppState>) -> Result<RuntimeEnvView, Str
         None
     };
     let update_available = match (&version, &latest_version) {
-        (Some(cur), Some(latest)) => cur != latest,
+        (Some(cur), Some(latest)) => compare_versions(latest, cur) == Ordering::Greater,
         _ => false,
     };
 
@@ -905,11 +935,15 @@ async fn install_hotwave(state: State<'_, AppState>) -> Result<InstallResult, St
                 .ok()
                 .flatten();
             if let (Some(cur), Some(lat)) = (&current, &latest) {
-                if cur == lat {
+                if compare_versions(lat, cur) != Ordering::Greater {
                     return Ok(InstallResult {
                         ok: true,
                         installed: true,
-                        message: format!("HotWave 已是最新版本 v{}", cur),
+                        message: if cur == lat {
+                            format!("HotWave 已是最新版本 v{}", cur)
+                        } else {
+                            format!("HotWave 当前版本 v{} 高于 npm 最新版 v{}，跳过降级", cur, lat)
+                        },
                         output: String::new(),
                     });
                 }
@@ -1740,5 +1774,15 @@ mod tests {
         assert_eq!(node_version_supported(None), false);
         assert!(node_version_requirement_message(Some("v20.13.1")).contains("22.12"));
         assert!(node_version_requirement_message(None).contains("Node.js 22.12"));
+    }
+
+    #[test]
+    fn compare_versions_orders_release_numbers() {
+        assert_eq!(compare_versions("0.2.6", "0.2.5"), Ordering::Greater);
+        assert_eq!(compare_versions("0.2.5", "0.2.5"), Ordering::Equal);
+        assert_eq!(compare_versions("0.2.4", "0.2.5"), Ordering::Less);
+        assert_eq!(compare_versions("v0.10.0", "0.9.9"), Ordering::Greater);
+        assert_eq!(compare_versions("0.2.6-rc.1", "0.2.6"), Ordering::Less);
+        assert_eq!(compare_versions("0.2.6-rc.2", "0.2.6-rc.1"), Ordering::Greater);
     }
 }
