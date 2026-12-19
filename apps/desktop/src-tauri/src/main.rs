@@ -27,6 +27,23 @@ const DEFAULT_BASE_URL: &str = "http://127.0.0.1:8791";
 /// 安装/更新 HotWave CLI 时使用的国内 npm 镜像，避免国内网络访问 npmjs 缓慢
 const NPM_REGISTRY: &str = "https://registry.npmmirror.com";
 
+/// Windows 上以 GUI 子系统启动时，创建任何控制台子进程（cmd / node / tasklist ...）默认会弹出一个
+/// 黑框；这些辅助函数统一加 CREATE_NO_WINDOW，让设置页检测、CLI 查询和运行时启动全程静默。
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(target_os = "windows")]
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+#[cfg(target_os = "windows")]
+fn hide_console_window(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(target_os = "windows"))]
+fn hide_console_window(_cmd: &mut Command) {}
+
+
 #[derive(Clone)]
 struct Config {
     base_url: String,
@@ -565,10 +582,10 @@ fn find_tool_via_shell(name: &str) -> Option<PathBuf> {
 
 #[cfg(target_os = "windows")]
 fn find_tool_via_shell(name: &str) -> Option<PathBuf> {
-    let out = std::process::Command::new("cmd")
-        .args(["/C", &format!("where {} 2>NUL", name)])
-        .output()
-        .ok()?;
+    let mut cmd = std::process::Command::new("cmd");
+    cmd.args(["/C", &format!("where {} 2>NUL", name)]);
+    hide_console_window(&mut cmd);
+    let out = cmd.output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -608,7 +625,10 @@ fn find_tool(name: &str) -> Option<PathBuf> {
 
 fn detect_node_version() -> Option<String> {
     let node = find_tool("node")?;
-    let out = std::process::Command::new(node).arg("--version").output().ok()?;
+    let mut cmd = std::process::Command::new(node);
+    cmd.arg("--version");
+    hide_console_window(&mut cmd);
+    let out = cmd.output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -707,6 +727,8 @@ fn tool_command(tool: &Path, args: &[&str]) -> Command {
     cmd.env("NPM_CONFIG_UPDATE_NOTIFIER", "false");
     cmd.env("npm_config_update_notifier", "false");
     cmd.env("NO_UPDATE_NOTIFIER", "1");
+    // 静默执行：避免 Windows 桌面端点设置/检测/重启时弹出控制台窗口
+    hide_console_window(&mut cmd);
     cmd
 }
 
@@ -927,9 +949,10 @@ fn pid_alive(pid: u32) -> bool {
     }
     #[cfg(windows)]
     {
-        Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {}", pid), "/NH"])
-            .output()
+        let mut cmd = Command::new("tasklist");
+        cmd.args(["/FI", &format!("PID eq {}", pid), "/NH"]);
+        hide_console_window(&mut cmd);
+        cmd.output()
             .map(|o| String::from_utf8_lossy(&o.stdout).contains(&pid.to_string()))
             .unwrap_or(false)
     }
@@ -946,9 +969,10 @@ fn terminate_pid(pid: u32) {
     }
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .output();
+        let mut cmd = Command::new("taskkill");
+        cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
+        hide_console_window(&mut cmd);
+        let _ = cmd.output();
     }
 }
 
@@ -1039,9 +1063,10 @@ fn spawn_hotwave_start(cli: &Path, log_path: &Path, home: &Path) -> Result<std::
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        // 不用 DETACHED_PROCESS（它会在子进程里新建控制台窗口）：
+        // CREATE_NO_WINDOW 给 cmd/hotwave 一个隐藏的控制台，CREATE_NEW_PROCESS_GROUP 便于管理；
+        // 桌面端退出后子进程依然存活（没有挂到会随父进程终止的 job 上）。
+        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
     cmd.spawn().map_err(|e| format!("启动 hotwave start 失败：{}", e))
 }

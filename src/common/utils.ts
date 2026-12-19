@@ -8,7 +8,7 @@ interface CaptchaResponse {
 }
 
 /**
- * 识别验证码图片（进程内 ddddocr：spawn src/trader/captcha/worker.py，无 HTTP 服务、无端口）
+ * 识别验证码图片（内置 ddddocr-node：spawn src/trader/captcha/worker.mjs Node 工作进程，无 HTTP 服务、无端口）
  * @param base64Image - Base64 编码的图片（可带 data URL 前缀）
  * @returns 识别结果
  */

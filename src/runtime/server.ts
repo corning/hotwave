@@ -369,19 +369,18 @@ async function main() {
   console.log('[runtime] WebSocket ws://' + HOST + ':' + PORT + '/ws（与 HTTP 同端口）');
   console.log('[runtime] 客户端 API http://' + HOST + ':' + PORT + '/api（配对: hotwave pair）');
 
-  // 后台确保实盘登录验证码所需的 OCR 依赖（ddddocr）就绪：
-  // 新机器首次启动时自动创建 ~/.hotwave/venv 并安装 requirements.txt 中的锁定版本，
-  // 不阻塞运行时启动；失败只告警，可通过 /api/ocr/status 查看或手动重试。
+  // 后台对内置 ddddocr-node 做一次端到端自检（模型 + 原生库），不阻塞运行时启动：
+  // 不依赖 Python / venv / pip；失败只告警，可通过 /api/ocr/status 或 hotwave ocr status 查看。
   void ensureOcrRuntime({ quiet: true })
     .then((setup) => {
-      if (setup.status === 'installed') {
-        console.log('[ocr] 已自动安装 OCR 依赖（ddddocr）并完成自检，实盘验证码可用');
+      if (setup.status === 'ok') {
+        console.log('[ocr] 已通过自检（ddddocr-node ' + setup.ddddocr + '），实盘验证码可用');
       } else if (setup.status === 'failed') {
-        console.warn('[ocr] OCR 依赖自动安装失败：' + setup.detail.split('\n')[0]);
+        console.warn('[ocr] OCR 自检失败：' + setup.detail.split('\n')[0]);
       }
     })
     .catch((e) => {
-      console.warn('[ocr] OCR 依赖检查异常：' + ((e as Error)?.message ?? e));
+      console.warn('[ocr] OCR 检查异常：' + ((e as Error)?.message ?? e));
     });
 
   const shutdown = () => {

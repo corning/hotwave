@@ -1,5 +1,18 @@
 # Changelog
 
+## 未发布
+
+### 核心 / CLI
+
+- **OCR 改用内置 `ddddocr-node`**：移除 Python、venv、pip 和 `requirements.txt` 依赖，实测识别结果与原 ddddocr 一致（内置样本 3982）；`onnxruntime-node` 提供 Windows / macOS / Linux 预编译二进制，`ddddocr-node` 固定 2.3.0。
+- 运行时启动后后台执行一次 OCR 自检；新增 `hotwave ocr selftest`，`hotwave ocr status` 展示 Node 后端、ddddocr-node 版本与检查结果；`hotwave ocr install` 保留为兼容检查命令。
+- 移除 `HOTWAVE_PYTHON` / `HOTWAVE_PIP_INDEX` 配置项与设置页 OCR 分组。
+
+### 桌面端
+
+- **Windows 控制台静默**：桌面端所有 `cmd` / `node` / `npm` / `hotwave` / `tasklist` / `taskkill` 子进程统一使用 `CREATE_NO_WINDOW`；`hotwave start` 运行时不再使用会产生新控制台的 `DETACHED_PROCESS`。
+- 设置页 OCR 状态改为展示内置 ddddocr-node 版本与 Node 版本，移除「安装 OCR 依赖」按钮，改为「检测 OCR」重新执行自检。
+
 ## 0.2.4（客户端）
 
 - 桌面端 0.2.3：修复 Windows 下通过 `cmd.exe` 调用 `hotwave.cmd` / `npm.cmd` 时引号被错误转义（`\"`）导致本地运行时无法自动启动的问题；改用 `cmd /D /S /C` + `raw_arg` 构造命令行，`.exe` 工具直接启动。

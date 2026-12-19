@@ -29,7 +29,6 @@ const GROUPS = {
   monitor: '监控',
   heartbeat: '心跳',
   channels: 'IM 渠道',
-  ocr: 'OCR',
   plugin: 'DSH 插件',
 } as const;
 
@@ -97,10 +96,6 @@ export const CONFIG_SPECS: readonly ConfigSpec[] = [
   { key: 'WECHAT_BOT_BASE_URL', kind: 'string', group: GROUPS.channels, doc: '微信 iLink Bot 地址' },
   { key: 'WECHAT_BOT_ACCOUNT_ID', kind: 'string', group: GROUPS.channels, doc: '微信 iLink Bot 账号 ID' },
   { key: 'WECHAT_NOTIFY_TARGETS', kind: 'string', group: GROUPS.channels, doc: '微信推送目标（逗号分隔）' },
-
-  // ===== OCR =====
-  { key: 'HOTWAVE_PYTHON', kind: 'string', group: GROUPS.ocr, doc: 'OCR 使用的 Python 解释器（默认 ~/.hotwave/venv）' },
-  { key: 'HOTWAVE_PIP_INDEX', kind: 'string', group: GROUPS.ocr, default: 'https://pypi.tuna.tsinghua.edu.cn/simple', doc: 'pip 源' },
 
   // ===== DSH 插件 =====
   { key: 'DSH_PLUGINS', kind: 'list', group: GROUPS.plugin, doc: '要加载的 DSH 插件包（逗号分隔）' },

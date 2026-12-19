@@ -132,21 +132,22 @@
                       !store.online
                         ? '运行时未连接'
                         : ocrStatus
-                          ? ocrStatus.ready
-                            ? '已就绪'
-                            : ocrStatus.install?.state === 'installing' || ocrStatus.install?.state === 'checking'
-                              ? '正在安装/检测依赖…'
-                              : '未就绪'
+                          ? ocrStatus.install?.state === 'checking' || ocrStatus.install?.state === 'installing'
+                            ? '正在检测…'
+                            : ocrStatus.ready
+                              ? '已就绪'
+                              : '检测失败'
                           : '未检测'
                     }}
                     <span v-if="ocrStatus?.ddddocr && ocrStatus.ddddocr !== 'missing'" class="muted">
-                      · ddddocr {{ ocrStatus.ddddocr }}
+                      · ddddocr-node {{ ocrStatus.ddddocr }}
                     </span>
-                    <span v-if="ocrStatus?.python" class="muted mono" style="margin-left: 6px">· {{ ocrStatus.python }}</span>
+                    <span v-if="ocrStatus?.node" class="muted mono" style="margin-left: 6px">· Node {{ ocrStatus.node }}</span>
                   </div>
                 </div>
                 <div v-if="ocrStatus && !ocrStatus.ready" class="muted" style="font-size: 12px; margin-top: 8px">
-                  查询实盘账户需要 ddddocr 识别验证码；运行时启动时会自动安装，也可点击下方按钮立即安装。
+                  查询实盘账户需要 OCR 识别验证码。OCR 已随 hotwave 内置（ddddocr-node），无需安装 Python；
+                  若自检失败，请重新安装或更新 HotWave，或点击下方按钮重新检测。
                 </div>
                 <div v-if="ocrStatus?.install?.detail" class="muted" style="font-size: 12px; margin-top: 4px">
                   {{ ocrStatus.install.detail }}
@@ -155,22 +156,9 @@
                   <button
                     class="btn small"
                     :disabled="!store.online || ocrRefreshing"
-                    @click="loadOcrStatus"
+                    @click="recheckOcr"
                   >
                     {{ ocrRefreshing ? '检测中…' : '检测 OCR' }}
-                  </button>
-                  <button
-                    v-if="ocrStatus && !ocrStatus.ready"
-                    class="btn small primary"
-                    :disabled="
-                      !store.online ||
-                      ocrInstalling ||
-                      ocrStatus.install?.state === 'installing' ||
-                      ocrStatus.install?.state === 'checking'
-                    "
-                    @click="installOcr"
-                  >
-                    {{ ocrStatus.install?.state === 'installing' ? '安装中…' : '安装 OCR 依赖' }}
                   </button>
                 </div>
                 <div style="display: flex; gap: 8px; margin-top: 12px">
@@ -451,7 +439,6 @@ import {
 const section = ref<string>('desktop');
 const ocrStatus = ref<any | null>(null);
 const ocrRefreshing = ref(false);
-const ocrInstalling = ref(false);
 let ocrPollTimer: ReturnType<typeof setInterval> | null = null;
 const themes = [
   { id: 'system' as const, label: '跟随系统' },
@@ -467,7 +454,6 @@ const groupIcons: Record<string, string> = {
   监控: 'monitor',
   心跳: 'history',
   'IM 渠道': 'chat',
-  OCR: 'search',
   'DSH 插件': 'plus',
 };
 
@@ -733,21 +719,22 @@ async function loadOcrStatus() {
   }
 }
 
-async function installOcr() {
-  if (!store.online || ocrInstalling.value) return;
-  ocrInstalling.value = true;
+async function recheckOcr() {
+  if (!store.online || ocrRefreshing.value) return;
+  ocrRefreshing.value = true;
   try {
+    // OCR 已随 hotwave 内置；POST /api/ocr/install 会重新执行一次端到端自检
     const r = await callRaw('POST', '/api/ocr/install', { body: {} });
     if (r && r.ok === true) {
-      toast('已开始安装 OCR 依赖（首次需要下载约 100MB，请稍候）', 'info', 5000);
-      await loadOcrStatus();
+      toast('已开始重新检测 OCR（内置 ddddocr-node）…', 'info', 3000);
+      setTimeout(() => void loadOcrStatus(), 1500);
     } else {
-      toast(String(r?.error || '启动 OCR 安装失败'), 'error');
+      toast(String(r?.error || '启动 OCR 检测失败'), 'error');
     }
   } catch (e) {
     toast(errorText(e), 'error');
   } finally {
-    ocrInstalling.value = false;
+    ocrRefreshing.value = false;
   }
 }
 

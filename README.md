@@ -153,7 +153,7 @@ HotWave（热浪）是一个开源的单用户金融 Agent 运行时，面向 A 
 | 多模型 | 基于 pi-ai，支持 Anthropic、OpenAI 及兼容端点 |
 | 上下文压缩 | 超预算时把早期消息摘要进 system prompt，最近消息原样保留 |
 | 长期记忆 | memory_search / memory_get / memory_save 接入 Agent，工作区文档注入系统提示 |
-| 验证码识别 | 本机 ddddocr，按需启动一次性 Python 进程 |
+| 验证码识别 | 内置 ddddocr-node，按需启动一次性 Node 工作进程（无需 Python） |
 
 ## 3. 系统架构
 
@@ -241,7 +241,6 @@ hotwave/
 - **Node.js >= 22**
 - **pnpm >= 10**（仓库锁定 10.23）
 - **模型 API Key**：ANTHROPIC_API_KEY 或 OPENAI_API_KEY
-- **Python 3**（可选，仅实盘验证码识别）
 - **Tailscale**（手机远程访问时需要）
 
 ### 5.2 安装与启动
@@ -402,7 +401,7 @@ hotwave set TRADE_MODE=live LIVE_TRADE_ENABLED=true
 说明：
 
 - 账号密码只用于登录东方财富网页交易接口（`https://jywg.18.cn`），仅存本机 `~/.hotwave/.env`（文件权限 `600`），不会上传到任何地方，也不会随 npm 包分发。
-- 首次登录需要识别验证码，需要 ddddocr 环境：`hotwave start` 启动后会自动检测并在后台创建 `~/.hotwave/venv`、安装 `requirements.txt` 中锁定版本的 ddddocr 依赖（也可手动执行 `hotwave ocr install`）；首次实盘查询时若依赖尚未就绪会自动安装并重试一次。登录会话缓存在 `~/.hotwave/sessions/eastmoney_trader.session`（25 分钟有效，过期自动重新登录）。
+- 首次登录需要识别验证码：OCR 由内置的 `ddddocr-node` 提供，随 `hotwave` npm 依赖一起安装，不需要 Python / venv / pip；`hotwave start` 启动后会在后台校验一次模型与原生依赖（`hotwave ocr status` 可随时查看，`hotwave ocr selftest` 单独跑识别自检）。登录会话缓存在 `~/.hotwave/sessions/eastmoney_trader.session`（25 分钟有效，过期自动重新登录）。
 - **只查询资金/持仓不需要打开实盘开关**：`GET /api/account/summary?mode=live` 会用同一套账号读取真实资产；`TRADE_MODE` + `LIVE_TRADE_ENABLED` 只决定是否允许下单。
 - 未配置账号时，实盘相关接口返回 `未配置交易账户`，模拟盘不受影响。
 - 请务必先在模拟盘验证策略；实盘风险自负。
@@ -425,7 +424,7 @@ hotwave set TRADE_MODE=live LIVE_TRADE_ENABLED=true
 
 渠道变量见 `.env.example`：TELEGRAM_*、FEISHU_*、DINGTALK_*、WECHAT_*，以及 `CHANNELS_ENABLED`、`CHANNELS`。
 
-OCR：`HOTWAVE_PYTHON` 指定解释器，`HOTWAVE_PIP_INDEX` 指定 pip 源。`requirements.txt` 已锁定 `ddddocr==1.6.1` / `numpy==2.2.3` / `onnxruntime==1.21.0` / `opencv-python(-headless)==4.11.0.86` / `pillow==10.4.0`（Python 3.10-3.13 的预编译 wheel）；运行 `hotwave ocr status` 查看状态，`hotwave ocr install` 手动安装/修复。
+OCR：已内置 `ddddocr-node`（依赖 `onnxruntime-node` 的预编译二进制，覆盖 Windows / macOS / Linux），无需 Python 环境或额外配置；运行 `hotwave ocr status` 查看状态并执行识别自检，`hotwave ocr selftest` 只跑自检。`hotwave ocr install` 仅为兼容旧脚本保留，会执行同样的检查。
 
 ## 7. 客户端接入（APP / 桌面端）
 

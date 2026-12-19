@@ -29,7 +29,7 @@ import {
   resolveWorkspaceDir,
   packageRoot,
 } from './common/paths.js';
-import { ensureOcrRuntime, ocrInfo, ocrSelftest, ocrStatusSummary, resolvePython } from './common/ocr.js';
+import { ensureOcrRuntime, ocrInfo, ocrSelftest, ocrStatusSummary } from './common/ocr.js';
 import { currentRuntimeLock, isLaunchdHosted, stopRuntimeInstance } from './common/instance-lock.js';
 import { openDatabase, backupDatabase, databaseFile } from './data/db.js';
 import { DeviceStore } from './data/stores.js';
@@ -94,21 +94,17 @@ async function cmdInit(argv: string[]): Promise<void> {
   if (init.created.length) console.log('[init] 新建目录  ' + init.created.join(', '));
   if (!init.envCreated) console.log('[init] 配置已存在，未覆盖: ' + hotwavePaths().envFile);
 
-  // OCR（ddddocr 只有 Python 实现）：自检 + 按需建 venv 安装，无需常驻服务
-  console.log('[init] OCR 运行时（仅实盘登录验证码需要，进程内调用）');
+  // OCR：ddddocr-node 已作为 hotwave 依赖内置，无需 Python/pip/venv；这里只做端到端自检
+  console.log('[init] OCR 运行时（内置 ddddocr-node，仅实盘登录验证码需要）');
   const setup = await ensureOcrRuntime({ install: !noOcr });
-  if (setup.status === 'ok' || setup.status === 'installed') {
-    console.log('[init] OCR ' + (setup.status === 'ok' ? '已就绪' : '已安装') + '  python=' + setup.python +
-      '  ddddocr=' + setup.ddddocr);
-    if (setup.status === 'installed' && setup.detail) {
-      console.log('[init] 注意：' + setup.detail + '；稍后运行 hotwave doctor 复核识别自测');
-    }
+  if (setup.status === 'ok') {
+    console.log('[init] OCR 已就绪  backend=node  ddddocr-node=' + setup.ddddocr + '  node=' + setup.node);
   } else if (setup.status === 'skipped') {
     console.log('[init] OCR 跳过：' + setup.detail);
-    console.log('[init] 需要实盘登录打码时运行: hotwave init   （或设置 HOTWAVE_PYTHON 指向已装 ddddocr 的 python）');
   } else {
-    console.error('[init] OCR 未就绪（不影响行情/模拟盘）：');
+    console.error('[init] OCR 自检失败（不影响行情/模拟盘）：');
     console.error('       ' + setup.detail.split('\n').join('\n       '));
+    console.error('[init] 可运行 hotwave ocr status 查看详情，或重新安装 hotwave 后再试');
   }
 
   console.log('[init] 下一步：编辑 ' + hotwavePaths().envFile + ' 填写 API Key，然后 hotwave start');
@@ -155,60 +151,73 @@ async function cmdDoctor(): Promise<void> {
   console.log('  API Key  ' + (hasKey ? '✓' : '✗ 未设置（ANTHROPIC_API_KEY 或 OPENAI_API_KEY）'));
   console.log('  model    ' + (envString('HOTWAVE_MODEL') || '(未设置)'));
   console.log('[ocr]');
-  console.log('  模式      进程内 python worker（无端口、无常驻服务）');
-  const py = resolvePython();
-  console.log('  python    ' + (py ? py.cmd + '  (' + py.source + ')' : '未找到'));
+  console.log('  模式      内置 ddddocr-node（Node 工作进程，无 Python 依赖）');
+  console.log('  Node      ' + process.version);
   try {
     const info = await ocrInfo();
-    console.log('  ddddocr   ' + info.ddddocr + '   pillow ' + info.pillow);
+    console.log('  ddddocr   ' + info.ddddocr);
     const st = await ocrSelftest();
     console.log('  识别自测  ' + (st.match ? '✓ ' + st.code + ' / ' + st.elapsed + 's' : '✗ 期望 ' + st.expect + ' 实得 ' + st.code));
   } catch (e) {
     console.log('  ✗         ' + (e as Error).message.split('\n')[0]);
-    console.log('            修复: hotwave init   （或 --no-ocr 跳过）');
+    console.log('            修复: 重新安装 hotwave（npm install -g hotwave@latest）后运行 hotwave ocr selftest');
   }
 }
 
 async function cmdOcr(argv: string[]): Promise<void> {
   const sub = argv.find((a) => !a.startsWith('-')) || 'status';
   const json = argv.includes('--json');
-  if (sub === 'install' || sub === 'ensure') {
-    const setup = await ensureOcrRuntime({ install: true });
+  if (sub === 'selftest' || sub === 'test') {
+    try {
+      const st = await ocrSelftest();
+      if (json) {
+        console.log(JSON.stringify(st, null, 2));
+      } else {
+        console.log('识别自测  ' + (st.match ? '✓ ' + st.code + ' / ' + st.expect : '✗ 期望 ' + st.expect + ' 实得 ' + st.code));
+      }
+      if (!st.match) process.exitCode = 1;
+    } catch (e) {
+      if (json) console.log(JSON.stringify({ ok: false, error: (e as Error).message }, null, 2));
+      else console.error('[ocr] 自检失败：' + (e as Error).message);
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (sub === 'install' || sub === 'ensure' || sub === 'check') {
+    const setup = await ensureOcrRuntime({ quiet: true, install: true });
     if (json) {
       console.log(JSON.stringify(setup, null, 2));
     } else if (setup.status === 'ok') {
-      console.log('[ocr] 已就绪  python=' + setup.python + '  ddddocr=' + setup.ddddocr + '  (' + setup.source + ')');
-    } else if (setup.status === 'installed') {
-      console.log('[ocr] 已安装  python=' + setup.python + '  ddddocr=' + setup.ddddocr +
-        (setup.detail ? '  注意：' + setup.detail : ''));
+      console.log('[ocr] 已就绪  backend=node  ddddocr-node=' + setup.ddddocr + '  node=' + setup.node +
+        '（OCR 已内置，无需安装）');
     } else if (setup.status === 'skipped') {
       console.log('[ocr] 跳过：' + setup.detail);
     } else {
-      console.error('[ocr] 安装失败：' + setup.detail);
+      console.error('[ocr] 自检失败：' + setup.detail);
       process.exitCode = 1;
     }
     return;
   }
   if (sub === 'status' || sub === 'info') {
+    // CLI 状态检查执行完整自检，确保“已就绪”不是仅模块存在
+    await ensureOcrRuntime({ quiet: true, install: true });
     const summary = await ocrStatusSummary();
     if (json) {
       console.log(JSON.stringify(summary, null, 2));
       return;
     }
     console.log('状态      : ' + (summary.ready ? '已就绪' : '未就绪'));
-    console.log('Python    : ' + (summary.python || '未找到') + (summary.source ? '  (' + summary.source + ')' : ''));
+    console.log('后端      : node（' + summary.source + '）');
     console.log('ddddocr   : ' + summary.ddddocr);
-    console.log('pillow    : ' + summary.pillow);
-    console.log('安装状态  : ' + summary.install.state + (summary.install.detail ? '  ' + summary.install.detail : ''));
-    if (!summary.ready) {
-      console.log('修复      : hotwave ocr install（自动创建 ~/.hotwave/venv 并安装锁定版本依赖）');
-      if (summary.hint) console.log('提示      : ' + summary.hint.split('\n')[0]);
-    }
+    console.log('Node      : ' + summary.node);
+    console.log('检查状态  : ' + summary.install.state + (summary.install.detail ? '  ' + summary.install.detail : ''));
+    if (!summary.ready && summary.hint) console.log('提示      : ' + summary.hint.split('\n')[0]);
     return;
   }
-  console.log('用法：hotwave ocr [status|install] [--json]');
-  console.log('  status   查看 OCR（ddddocr）依赖状态，--json 输出结构化结果');
-  console.log('  install  创建 ~/.hotwave/venv 并安装 requirements.txt 中的锁定版本依赖');
+  console.log('用法：hotwave ocr [status|selftest|install] [--json]');
+  console.log('  status   查看 OCR 状态并执行识别自检，--json 输出结构化结果');
+  console.log('  selftest 只运行识别自检');
+  console.log('  install  兼容旧命令：检查 OCR 是否可用（ddddocr-node 已内置，无需安装）');
 }
 
 async function cmdStart(): Promise<void> {
@@ -778,14 +787,14 @@ switch (cmd) {
         '',
         '用法: hotwave <command>',
         '',
-        '  init      初始化 ~/.hotwave（工作区模板 + .env + OCR 依赖），幂等',
-        '            可选 --no-ocr 跳过 ddddocr 安装',
+        '  init      初始化 ~/.hotwave（工作区模板 + .env + OCR 自检），幂等',
+        '            可选 --no-ocr 跳过 OCR 自检',
         '  start     启动运行时（HTTP :8791，内含网关 /ws 与客户端 API）',
         '  pair      生成扫码配对二维码（同一实例只允许一部手机）',
         '            可选 --no-qr 只打印链接',
         '  unpair    解除手机配对（换机 / 设备丢失）',
         '  devices   查看已配对设备',
-        '  ocr       管理 OCR（ddddocr）依赖：hotwave ocr [status|install] [--json]',
+        '  ocr       检查 OCR（内置 ddddocr-node）：hotwave ocr [status|selftest|install] [--json]',
         '  stop      停止当前运行时',
         '  restart   重启运行时（加载最新 .env 配置）',
         '  set       修改配置，写入 ~/.hotwave/.env（如 hotwave set TRADE_MODE=live）',
@@ -800,8 +809,6 @@ switch (cmd) {
         '',
         '环境变量: HOTWAVE_HOME   覆盖数据目录（默认 ~/.hotwave）',
         '          AGENT_WORKSPACE 覆盖工作区（默认 HOTWAVE_HOME/workspace）',
-        '          HOTWAVE_PYTHON  覆盖 OCR 用的 python（默认 ~/.hotwave/venv）',
-        '          HOTWAVE_PIP_INDEX 覆盖 pip 源（默认清华镜像）',
       ].join('\n'),
     );
     if (cmd !== 'help' && cmd !== '--help' && cmd !== '-h') process.exitCode = 1;

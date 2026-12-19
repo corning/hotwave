@@ -15,3 +15,5 @@
 ## 其他依赖
 
 Node 与 Flutter 依赖的许可证随各自 npm / pub 包分发，见根 `pnpm-lock.yaml` 与 `apps/mobile/pubspec.lock`。
+
+内置 OCR 使用 `ddddocr-node`（MIT，模型随包分发）与 `onnxruntime-node`（MIT）等 npm 依赖，完整许可证见对应包目录。

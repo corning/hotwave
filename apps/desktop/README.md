@@ -24,7 +24,7 @@
 | 简报 | 按北京时间自然日查看心跳 / 告警 / 定时任务简报，全部已读 |
 | 监控 | 监控标的增删、实时告警 SSE 推送、今日告警统计 |
 | 日志 | 交易 / 风控 / 系统执行日志，按模式筛选与分页 |
-| 设置 | 参考 DeepSeek Harness 的分类设置：运行时地址 / Token、运行时安装状态与版本更新、OCR（ddddocr）依赖状态与安装按钮、外观，以及按 9 个分组编辑 `~/.hotwave/.env` 全部已登记参数（模型 / 运行时 / Agent / 交易与风控 / 监控 / 心跳 / IM 渠道 / OCR / DSH 插件） |
+| 设置 | 参考 DeepSeek Harness 的分类设置：运行时地址 / Token、运行时安装状态与版本更新、OCR（内置 ddddocr-node）状态与检测按钮、外观，以及按 8 个分组编辑 `~/.hotwave/.env` 全部已登记参数（模型 / 运行时 / Agent / 交易与风控 / 监控 / 心跳 / IM 渠道 / DSH 插件） |
 | 运行概览 / 帮助中心 | 右侧面板：运行时状态、模拟账户、盘中监控与帮助中心；点击「手机绑定」在主内容区打开手机绑定页面（与对话/行情等页面同级切换），包含 APP 下载链接与二维码、Tailscale 安装及配对说明、生成配对二维码（展示有效期倒计时）以及解绑已绑定手机 |
 
 侧边栏支持收起，`⌘N` / `Ctrl+N` 新建对话（聚焦输入框），`⌘B` / `Ctrl+B` 收起侧边栏；`#market`、`#portfolio` 等 hash 可直接定位页面。
@@ -38,7 +38,8 @@
 - **Windows（NSIS 安装器）**：`src-tauri/nsis/hooks.nsh` 的 `NSIS_HOOK_POSTINSTALL` 在安装阶段直接执行 `npm install -g hotwave@latest --registry=https://registry.npmmirror.com`（未安装则安装、已安装但不是最新则更新）；没有 npm 时弹窗提示先安装 Node.js 22+。
 - **macOS（DMG）**：DMG 拖拽安装无法执行脚本，桌面端每个版本首次启动时都会检查一次（即使运行时在线）：未安装则自动安装，已安装但不是最新版则自动执行 `npm install -g hotwave@latest --registry=https://registry.npmmirror.com` 更新；之后运行时不可用时也会检查。状态与「更新 HotWave」按钮显示在离线横幅与「设置 → HotWave 运行时」中，可手动重试。
 - 自动安装/更新统一附加 `--registry=https://registry.npmmirror.com`（国内 npm 镜像），需要本机已有 Node.js 22+ 与 npm 以及网络。
-- **实盘 OCR（ddddocr）**：运行时启动后会自动检测 OCR 依赖，未就绪时在后台按 `requirements.txt` 锁定版本（ddddocr 1.6.1 等）创建 `~/.hotwave/venv` 并安装（pip 源默认清华镜像）；首次实盘查询遇到 `ModuleNotFoundError` 会自动安装并重试一次。设置页「HotWave 运行时」卡片显示 OCR 状态并提供「安装 OCR 依赖」按钮；`hotwave ocr status` / `hotwave ocr install` 也可手动查看与修复。
+- **实盘 OCR（ddddocr-node）**：OCR 已随 `hotwave` npm 依赖内置，运行时启动后在后台做一次模型与原生依赖自检，无需 Python / venv / pip。设置页「HotWave 运行时」卡片显示 OCR 状态（ddddocr-node 版本、Node 版本）并提供「检测 OCR」按钮；`hotwave ocr status` / `hotwave ocr selftest` 也可手动查看与检测。
+- **Windows 静默运行**：桌面端调用 `hotwave` / `npm` / `node` / `tasklist` / `taskkill` 等控制台程序时统一使用 `CREATE_NO_WINDOW`，点击设置、检测运行时、重启运行时或启动本地运行时都不会弹出控制台窗口。
 - **本地运行时自动启动**：桌面端启动时会先做健康检查；如果未在设置页配置远程服务器地址（运行时地址解析为 `127.0.0.1` / `localhost` / `::1` 等回环地址）且本地运行时未启动，会自动执行 `hotwave start` 并等待健康检查通过后连接；CLI 未安装或不是最新时会先安装/更新。如果配置了远程地址（例如 Tailscale 域名或其它主机 IP），不会自动启动本地运行时，仅连接远程主机。
 
 ## 设置页：分类编辑 `.env`

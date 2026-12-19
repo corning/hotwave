@@ -122,7 +122,7 @@ export async function buildRuntime(opts: { workspaceDir: string }): Promise<Runt
   await ctx.plugin(createExecPlugin(builtinTools as any[], execOut, opts.workspaceDir));
   await ctx.plugin(createMemoryPlugin(memory, opts.workspaceDir, memoryOut));
 
-  // OCR：进程内 ddddocr（按需 spawn src/trader/captcha/worker.py，无端口/无常驻服务）+ ocr_captcha 工具
+  // OCR：内置 ddddocr-node（按需 spawn src/trader/captcha/worker.mjs Node 工作进程，无端口/无常驻服务）+ ocr_captcha 工具
   const ocrOut: any[] = [];
   await ctx.plugin(createOcrPlugin(ocrOut));
 

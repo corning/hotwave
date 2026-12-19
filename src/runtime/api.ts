@@ -210,7 +210,7 @@ export async function handleClientApi(
     return true;
   }
   if (p === '/api/ocr/install' && method === 'POST') {
-    // 后台安装/补齐 ddddocr 依赖（幂等，并发调用共享同一任务）；用 /api/ocr/status 查看进度
+    // 兼容旧版桌面端：OCR 已内置，这里只触发一次幂等自检；用 /api/ocr/status 查看结果
     void ensureOcrRuntime({ quiet: true }).catch((e) => {
       console.warn('[ocr] 手动安装触发失败：' + ((e as Error)?.message ?? e));
     });
