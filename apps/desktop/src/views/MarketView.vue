@@ -137,7 +137,6 @@
               <div class="kline-wrap">
                 <div class="kline-head">
                   <div class="kline-title">
-                    <div class="card-title" style="margin: 0">{{ periodLabel }}</div>
                     <div class="period-tabs">
                       <button
                         v-for="p in periods"
@@ -279,9 +278,6 @@ const periods: Array<{ value: ChartPeriod; label: string }> = [
   { value: 'month', label: '月K' },
 ];
 const period = ref<ChartPeriod>('day');
-const periodLabel = computed(
-  () => periods.find((p) => p.value === period.value)?.label || 'K 线',
-);
 
 function isValidSymbol(symbol: any): boolean {
   const s = String(symbol ?? '').trim();
