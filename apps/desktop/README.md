@@ -109,14 +109,14 @@ apps/desktop/
 
 ### 已生成的安装包
 
-不通过应用商店分发，安装包由 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.7) 托管（本地构建产物放在 `release/` 目录）：
+不通过应用商店分发，安装包由 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.8) 托管（本地构建产物放在 `release/` 目录）：
 
 | 平台 | 文件 | 构建方式 |
 |---|---|---|
-| macOS (x64) | [HotWave-0.2.6-macos-x64.dmg](https://github.com/corning/hotwave/releases/download/v0.2.7/HotWave-0.2.6-macos-x64.dmg) | `npx tauri build --bundles dmg`（未签名 / 未公证） |
-| Windows (x64) | [HotWave-0.2.6-windows-x64-setup.exe](https://github.com/corning/hotwave/releases/download/v0.2.7/HotWave-0.2.6-windows-x64-setup.exe) | `npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis`（交叉编译，未签名） |
+| macOS (x64) | [HotWave-0.2.7-macos-x64.dmg](https://github.com/corning/hotwave/releases/download/v0.2.8/HotWave-0.2.7-macos-x64.dmg) | `npx tauri build --bundles dmg`（未签名 / 未公证） |
+| Windows (x64) | [HotWave-0.2.7-windows-x64-setup.exe](https://github.com/corning/hotwave/releases/download/v0.2.8/HotWave-0.2.7-windows-x64-setup.exe) | `npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis`（交叉编译，未签名） |
 
-校验文件：[SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.7/SHA256SUMS-desktop.txt)。
+校验文件：[SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.8/SHA256SUMS-desktop.txt)。
 
 - macOS：未签名 / 未公证，浏览器下载后首次打开会提示「无法验证开发者」；macOS 15+ 上右键 →「打开」可能无法绕过。先安装到「应用程序」，再执行：
 
@@ -126,7 +126,7 @@ apps/desktop/
   ```
 
   或打开「系统设置 → 隐私与安全性 → 安全性」，找到 HotWave 的拦截记录点击「仍要打开」并确认。命令只移除本次下载的隔离属性，不关闭其他应用的 Gatekeeper；请确认安装包来自本仓库 Release。
-- Windows：未签名，浏览器下载后可能触发 Microsoft Defender SmartScreen「Windows 已保护你的电脑」提示。请先确认安装包来自本仓库 Release 并核对 `SHA256SUMS-desktop.txt`，然后在弹窗中点击「更多信息 → 仍要运行」；也可以先右键安装包 → 属性 → 勾选「解除锁定」，或执行 `Unblock-File .\HotWave-0.2.6-windows-x64-setup.exe` 后再运行。若仍提示，继续使用「更多信息 → 仍要运行」放行。上述操作不会关闭系统 SmartScreen，重新下载新版本后可能需要再次放行；NSIS 安装包需要 WebView2 运行时（Windows 11 与新版 Windows 10 通常已自带）。
+- Windows：未签名，浏览器下载后可能触发 Microsoft Defender SmartScreen「Windows 已保护你的电脑」提示。请先确认安装包来自本仓库 Release 并核对 `SHA256SUMS-desktop.txt`，然后在弹窗中点击「更多信息 → 仍要运行」；也可以先右键安装包 → 属性 → 勾选「解除锁定」，或执行 `Unblock-File .\HotWave-0.2.7-windows-x64-setup.exe` 后再运行。若仍提示，继续使用「更多信息 → 仍要运行」放行。上述操作不会关闭系统 SmartScreen，重新下载新版本后可能需要再次放行；NSIS 安装包需要 WebView2 运行时（Windows 11 与新版 Windows 10 通常已自带）。
 - Node.js：需要 Node.js 22.12 或更高版本（推荐 Node.js 22 LTS 最新版）；若运行时启动报 `ERR_REQUIRE_ESM` 或日志出现 `Node.js v20.x`，请升级 Node.js 22 LTS（或 `nvm use 22`）后重新打开桌面端。桌面端会在启动/重启本地运行时前检查 Node 版本并给出明确提示。
 - Windows 包从 macOS 交叉编译：需要 `cargo-xwin`、`rustup target add x86_64-pc-windows-msvc`、`llvm-rc`（可设 `RC=...`）和 `makensis`，然后执行 `npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis`。
 
