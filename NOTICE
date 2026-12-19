@@ -1,0 +1,18 @@
+HotWave NOTICE
+==============
+
+Copyright (c) 2026 Corning
+
+本仓库采用分组件授权（核心 MIT 开源 + 客户端源码可见（BSL））：
+
+- 核心运行时（仓库根目录、npm 包 hotwave）：MIT License，详见 LICENSE。
+- 桌面端（apps/desktop）：Business Source License 1.1（源码可见，非 OSI 开源许可），详见 apps/desktop/LICENSE。
+- 手机端（apps/mobile）：Business Source License 1.1（源码可见，非 OSI 开源许可），详见 apps/mobile/LICENSE。
+- 第三方组件仍按其原始许可证分发，详见 THIRD_PARTY_NOTICES.md。
+
+This repository uses component-specific licensing:
+
+- Core runtime (repository root; npm package "hotwave"): MIT License. See LICENSE.
+- Desktop client (apps/desktop): Business Source License 1.1 (source-available, not an OSI-approved open-source license). See apps/desktop/LICENSE.
+- Mobile client (apps/mobile): Business Source License 1.1 (source-available, not an OSI-approved open-source license). See apps/mobile/LICENSE.
+- Third-party components remain under their original licenses. See THIRD_PARTY_NOTICES.md.

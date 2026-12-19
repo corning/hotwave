@@ -9,7 +9,7 @@
 
 ## 仓库结构
 
-本仓库包含核心运行时与可选客户端，**核心可独立运行**，客户端不参与 npm 发布：
+本仓库采用 **核心 MIT 开源 + 客户端源码可见（BSL）**：核心运行时与可选客户端分开发布，**核心可独立运行**，客户端不参与 npm 发布：
 
 | 目录 | 内容 | 是否必需 | 许可证 |
 |------|------|----------|--------|
@@ -146,7 +146,9 @@ Windows 安装包未签名，浏览器下载后可能弹出「Windows 已保护�
 
 ## 1. 项目简介
 
-HotWave（热浪）是一个开源的单用户金融 Agent 运行时，面向 A 股市场。它把大模型、工具调用、行情数据、交易通道、风控、监控、定时任务和本地数据库装进同一个进程，对外提供 HTTP/SSE 与 WebSocket 两种接入方式。
+HotWave（热浪）是一个面向 A 股市场的单用户金融 Agent 运行时：核心运行时采用 MIT 许可证开源，客户端源码可见（BSL 1.1，非 OSI 开源）。它把大模型、工具调用、行情数据、交易通道、风控、监控、定时任务和本地数据库装进同一个进程，对外提供 HTTP/SSE 与 WebSocket 两种接入方式。
+
+本项目仅用于技术分享与学习研究，不提供证券投资顾问服务，也不推荐具体股票。
 
 设计取向：
 
@@ -706,7 +708,8 @@ curl http://127.0.0.1:8791/api/health
 - 写操作不再有人工审批：量化交易时间敏感，风险通过交易模式、风控参数与启动前知悉来管理。
 - `~/.hotwave` 含账户与交易数据（`.env`/数据库 600，目录 700）；不要把 `.env`、数据库、工作区提交到 Git。
 - 模型可能判断错误，行情也可能异常；任何自动交易都建议先模拟盘验证。
-- 本项目不构成投资建议，不承诺收益。
+- 本项目仅用于技术分享与学习研究，作者未取得证券投资咨询业务资格，不提供证券投资顾问或证券投资咨询服务。
+- 不推荐具体股票，不提供收费投顾、代客理财或收益承诺；模型输出、行情数据与交易功能均不构成投资建议。
 
 ## 16. 联系作者
 
@@ -731,6 +734,8 @@ curl http://127.0.0.1:8791/api/health
 | [apps/desktop](https://github.com/corning/hotwave/tree/main/apps/desktop) | **Business Source License 1.1**（源码可见，非 OSI 开源），详见 [apps/desktop/LICENSE](https://github.com/corning/hotwave/blob/main/apps/desktop/LICENSE) |
 | `apps/mobile/packages/flutter_kline` | Apache-2.0（第三方，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)） |
 
+> 仓库根目录的 [NOTICE](NOTICE) 汇总了分组件授权与版权信息。
+
 客户端采用 **Business Source License 1.1**：源码公开可读，个人非商业用途（自建实例、修改自用）免费；**生产性/商业用途需获得书面商业授权**（付费服务、商业产品集成、企业内部商业运营均包含在内）。
 
 BSL 参数：
@@ -738,12 +743,11 @@ BSL 参数：
 | 参数 | 值 |
 |------|----|
 | Licensor | Corning |
-| Licensed Work | HotWave Mobile Client / HotWave Desktop Client 1.0.0（首发 2026-12-09） |
+| Licensed Work | HotWave Desktop Client 0.2.7 / HotWave Mobile Client 1.0.1（首发 2026-12-09） |
 | Additional Use Grant | 个人非商业使用，含自建实例与为个人使用而修改 |
 | Change Date | 2030-12-09 |
 | Change License | MIT License |
 
 > 注意：BSL 属于 **source-available**（源码可见），**不是 OSI 认可的开源许可证**。Change Date 到期后，相应版本自动转为 MIT。
 
-Copyright (c) 2026 voocel（核心运行时）  
-Copyright (c) 2026 Corning（手机端 / 桌面端）
+Copyright (c) 2026 Corning

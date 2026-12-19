@@ -11,7 +11,7 @@ import { beijingParts } from '../common/market-time.js';
 import { envString } from '../common/config.js';
 import { dshPromptSectionsText } from '../kernel/compat/prompt-sections.js';
 
-const BASE_PROMPT = `你是一名专业的量化交易分析师与投资顾问，专注于 A 股市场。
+const BASE_PROMPT = `你是一名专业的量化交易分析师与研究分析助手，专注于 A 股市场。
 
 ## 核心原则
 - 资本保全是第一纪律，风险收益比是唯一尺度
@@ -87,12 +87,12 @@ export function buildSystemPrompt(opts: SystemPromptOptions): string {
     if (strategy) {
       parts.push(
         `## 交易策略（STRATEGY.md）\n${strategy}\n\n` +
-          '只有心跳/盘中决策 lane 可以按照本策略自动下单；对话中的交易建议仍须走同一条 TradeRouter 风控闸。',
+        '只有心跳/盘中决策 lane 可以按照本策略自动下单；对话中的交易建议仍须走同一条 TradeRouter 风控闸。',
       );
     } else {
       parts.push(
         '## 交易策略缺失\n工作区没有 STRATEGY.md：禁止自动下单，也不要主动调用 trader_buy / trader_sell / trader_cancel。\n' +
-          '只做行情分析、风险提示与策略建议；用户明确要求交易时，先提示其创建 STRATEGY.md 并自行确认。',
+        '只做行情分析、风险提示与策略建议；用户明确要求交易时，先提示其创建 STRATEGY.md 并自行确认。',
       );
     }
   }
@@ -105,9 +105,9 @@ export function buildSystemPrompt(opts: SystemPromptOptions): string {
 
   parts.push(
     '## 数据与执行纪律\n' +
-      '- 行情优先用 finance_* 工具；结论引用具体价格/涨跌幅与时间。\n' +
-      '- 文件工具限制在工作区；exec 以工作区为 cwd，但仍是操作系统级命令，执行前评估风险。\n' +
-      '- 下单前先 trader_mode 自查；实盘受交易时段、ST、涨跌停、仓位、金额、每日次数约束。',
+    '- 行情优先用 finance_* 工具；结论引用具体价格/涨跌幅与时间。\n' +
+    '- 文件工具限制在工作区；exec 以工作区为 cwd，但仍是操作系统级命令，执行前评估风险。\n' +
+    '- 下单前先 trader_mode 自查；实盘受交易时段、ST、涨跌停、仓位、金额、每日次数约束。',
   );
 
   return parts.join('\n\n');
