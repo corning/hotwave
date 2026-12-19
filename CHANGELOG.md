@@ -1,6 +1,6 @@
 # Changelog
 
-## 未发布
+## 0.2.5（核心 0.2.4 / 桌面端 0.2.4）
 
 ### 核心 / CLI
 
@@ -13,7 +13,11 @@
 - **Windows 控制台静默**：桌面端所有 `cmd` / `node` / `npm` / `hotwave` / `tasklist` / `taskkill` 子进程统一使用 `CREATE_NO_WINDOW`；`hotwave start` 运行时不再使用会产生新控制台的 `DETACHED_PROCESS`。
 - 设置页 OCR 状态改为展示内置 ddddocr-node 版本与 Node 版本，移除「安装 OCR 依赖」按钮，改为「检测 OCR」重新执行自检。
 
-## 0.2.4（客户端）
+### 客户端安装包
+
+- 桌面端 0.2.4（macOS x64 DMG / Windows x64 NSIS）与手机端 1.0.1（Android APK / HarmonyOS HAP）随 GitHub Release v0.2.5 发布；核心 npm 包 `hotwave@0.2.4` 同步发布。
+
+## 0.2.4（客户端更新，桌面端 0.2.3）
 
 - 桌面端 0.2.3：修复 Windows 下通过 `cmd.exe` 调用 `hotwave.cmd` / `npm.cmd` 时引号被错误转义（`\"`）导致本地运行时无法自动启动的问题；改用 `cmd /D /S /C` + `raw_arg` 构造命令行，`.exe` 工具直接启动。
 - 桌面端「帮助中心 → 手机绑定」的安装包下载链接更新到最新 Release（v0.2.4）。

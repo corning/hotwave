@@ -406,7 +406,7 @@
                     }}
                   </div>
                   <div class="k">客户端版本</div>
-                  <div class="v">HotWave Desktop 0.2.3</div>
+                  <div class="v">HotWave Desktop 0.2.4</div>
                   <div class="k">界面</div>
                   <div class="v">参考 DeepSeek Harness 桌面端设计，Tauri 2 + Vue 3</div>
                 </div>
