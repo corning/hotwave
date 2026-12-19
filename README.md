@@ -28,14 +28,14 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 
 ## 下载客户端安装包
 
-不通过应用商店分发，安装包托管在 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.5)，可直接下载或手机扫码。
+不通过应用商店分发，安装包托管在 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.6)，可直接下载或手机扫码。
 
 **手机端**（GitHub Releases 托管）：
 
 | 平台 | 安装包 | 大小 | 说明 |
 |------|--------|------|------|
-| Android | [HotWave-1.0.1-android.apk](https://github.com/corning/hotwave/releases/download/v0.2.5/HotWave-1.0.1-android.apk) | 33 MB | release 构建，当前使用 debug 签名，可直接侧载安装；发布版仅允许 HTTPS（Tailscale） |
-| HarmonyOS | [HotWave-1.0.1-harmonyos.hap](https://github.com/corning/hotwave/releases/download/v0.2.5/HotWave-1.0.1-harmonyos.hap) | 21 MB | 调试签名，需开发者模式，用 `hdc install` 安装 |
+| Android | [HotWave-1.0.1-android.apk](https://github.com/corning/hotwave/releases/download/v0.2.6/HotWave-1.0.1-android.apk) | 33 MB | release 构建，当前使用 debug 签名，可直接侧载安装；发布版仅允许 HTTPS（Tailscale） |
+| HarmonyOS | [HotWave-1.0.1-harmonyos.hap](https://github.com/corning/hotwave/releases/download/v0.2.6/HotWave-1.0.1-harmonyos.hap) | 21 MB | 调试签名，需开发者模式，用 `hdc install` 安装 |
 | iOS | 暂未提供 | — | 需要 Apple 开发者账号与 Xcode 签名 |
 
 **手机扫码直接下载**
@@ -45,18 +45,18 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 | <img src="docs/assets/qrcode-android.png" width="180" alt="Android APK 下载二维码" /> | <img src="docs/assets/qrcode-harmonyos.png" width="180" alt="HarmonyOS HAP 下载二维码" /> |
 | 扫码下载 Android APK（33 MB） | 扫码下载 HarmonyOS HAP（21 MB） |
 
-二维码内容为 GitHub Releases 的安装包直链（`v0.2.5`）；iOS 暂无安装包。
+二维码内容为 GitHub Releases 的安装包直链（`v0.2.6`）；iOS 暂无安装包。
 
-校验：[SHA256SUMS-mobile.txt](https://github.com/corning/hotwave/releases/download/v0.2.5/SHA256SUMS-mobile.txt)。
+校验：[SHA256SUMS-mobile.txt](https://github.com/corning/hotwave/releases/download/v0.2.6/SHA256SUMS-mobile.txt)。
 
 **桌面端**（GitHub Releases 托管）：
 
 | 平台 | 安装包 | 大小 | 说明 |
 |------|--------|------|------|
-| macOS (x64) | [HotWave-0.2.4-macos-x64.dmg](https://github.com/corning/hotwave/releases/download/v0.2.5/HotWave-0.2.4-macos-x64.dmg) | 3.8 MB | Tauri 2 + Vue 3；未签名 / 未公证，首次打开请见下方 [macOS 首次打开说明](#macos-首次打开未签名--未公证) |
-| Windows (x64) | [HotWave-0.2.4-windows-x64-setup.exe](https://github.com/corning/hotwave/releases/download/v0.2.5/HotWave-0.2.4-windows-x64-setup.exe) | 2.3 MB | NSIS 安装包；未签名，SmartScreen 可能提示「更多信息 → 仍要运行」；需要 WebView2 运行时（Windows 11 / 新版 Windows 10 自带） |
+| macOS (x64) | [HotWave-0.2.5-macos-x64.dmg](https://github.com/corning/hotwave/releases/download/v0.2.6/HotWave-0.2.5-macos-x64.dmg) | 3.8 MB | Tauri 2 + Vue 3；未签名 / 未公证，首次打开请见下方 [macOS 首次打开说明](#macos-首次打开未签名--未公证) |
+| Windows (x64) | [HotWave-0.2.5-windows-x64-setup.exe](https://github.com/corning/hotwave/releases/download/v0.2.6/HotWave-0.2.5-windows-x64-setup.exe) | 2.3 MB | NSIS 安装包；未签名，SmartScreen 可能提示「更多信息 → 仍要运行」；需要 WebView2 运行时（Windows 11 / 新版 Windows 10 自带） |
 
-校验：[SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.5/SHA256SUMS-desktop.txt)。
+校验：[SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.6/SHA256SUMS-desktop.txt)。
 
 ### macOS 首次打开（未签名 / 未公证）
 
