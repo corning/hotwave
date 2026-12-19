@@ -1518,6 +1518,8 @@ table.data tbody tr:hover {
   gap: 8px;
   font-size: 11px;
   color: var(--text-caption);
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .kline-svg {

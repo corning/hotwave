@@ -759,6 +759,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .period-tabs {
@@ -767,6 +769,8 @@ onBeforeUnmount(() => {
   padding: 2px;
   border-radius: 7px;
   background: var(--surface-2);
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
 }
 
 .period-tab {
@@ -774,6 +778,8 @@ onBeforeUnmount(() => {
   border-radius: 5px;
   font-size: 11px;
   color: var(--text-secondary);
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .period-tab.active {
