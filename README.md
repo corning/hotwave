@@ -30,6 +30,8 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 
 不通过应用商店分发，安装包托管在 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.8)，可直接下载或手机扫码。
 
+> 客户端 0.2.7 / 1.0.1 在 v0.2.9 中无改动，安装包仍托管在 v0.2.8；核心 0.2.7 的发布说明见 [v0.2.9](https://github.com/corning/hotwave/releases/tag/v0.2.9)。
+
 **手机端**（GitHub Releases 托管）：
 
 | 平台 | 安装包 | 大小 | 说明 |
