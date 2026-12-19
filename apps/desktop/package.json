@@ -1,7 +1,7 @@
 {
   "name": "hotwave-desktop",
   "private": true,
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "HotWave 热浪桌面端（Tauri 2 + Vue 3）",
   "type": "module",
   "scripts": {
