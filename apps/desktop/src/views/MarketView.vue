@@ -136,14 +136,68 @@
 
               <div class="kline-wrap">
                 <div class="kline-head">
-                  <div class="card-title" style="margin: 0">日 K</div>
-                  <div class="legend">
+                  <div class="kline-title">
+                    <div class="card-title" style="margin: 0">{{ periodLabel }}</div>
+                    <div class="period-tabs">
+                      <button
+                        v-for="p in periods"
+                        :key="p.value"
+                        type="button"
+                        class="period-tab"
+                        :class="{ active: period === p.value }"
+                        @click="changePeriod(p.value)"
+                      >
+                        {{ p.label }}
+                      </button>
+                    </div>
+                  </div>
+                  <div v-if="period !== 'minute'" class="legend">
                     <span><i class="legend-dot updot"></i>涨</span>
                     <span><i class="legend-dot downdot"></i>跌</span>
                     <span v-if="ma5.length" class="ma5-legend">MA5</span>
                   </div>
+                  <div v-else class="legend">
+                    <span><i class="legend-dot price-dot"></i>价格</span>
+                    <span><i class="legend-dot avg-dot"></i>均价</span>
+                    <span>昨收 {{ fmtPrice(quote.preClose) }}</span>
+                  </div>
                 </div>
                 <div v-if="loadingDetail" class="empty"><div class="spinner"></div></div>
+                <template v-else-if="period === 'minute'">
+                  <div v-if="!timeline.length" class="empty">暂无分时数据</div>
+                  <svg v-else class="kline-svg" viewBox="0 0 600 190" preserveAspectRatio="none">
+                    <g class="grid">
+                      <line
+                        v-for="g in timelineChart.grid"
+                        :key="g.y"
+                        :x1="timelineChart.padL"
+                        :x2="timelineChart.W - timelineChart.padR"
+                        :y1="g.y"
+                        :y2="g.y"
+                      />
+                    </g>
+                    <g class="axis">
+                      <text
+                        v-for="g in timelineChart.grid"
+                        :key="g.y"
+                        :x="timelineChart.W - timelineChart.padR + 6"
+                        :y="g.y + 3"
+                      >
+                        {{ g.label }}
+                      </text>
+                    </g>
+                    <line
+                      v-if="timelineChart.preCloseY !== null"
+                      class="preclose"
+                      :x1="timelineChart.padL"
+                      :x2="timelineChart.W - timelineChart.padR"
+                      :y1="timelineChart.preCloseY"
+                      :y2="timelineChart.preCloseY"
+                    />
+                    <polyline class="avg-line" :points="timelineChart.avg" />
+                    <polyline class="price-line" :points="timelineChart.price" />
+                  </svg>
+                </template>
                 <div v-else-if="!kline.length" class="empty">暂无 K 线数据</div>
                 <svg v-else class="kline-svg" viewBox="0 0 600 190" preserveAspectRatio="none">
                   <g class="grid">
@@ -207,6 +261,7 @@ const searchResults = ref<any[]>([]);
 const selected = ref<any | null>(null);
 const quote = ref<any | null>(null);
 const kline = ref<any[]>([]);
+const timeline = ref<any[]>([]);
 const loadingDetail = ref(false);
 const detailError = ref('');
 const lastUpdated = ref('');
@@ -215,6 +270,18 @@ let pollingInFlight = false;
 
 const POLL_INTERVAL_MS = 2000;
 const KLINE_LIMIT = 60;
+
+type ChartPeriod = 'minute' | 'day' | 'week' | 'month';
+const periods: Array<{ value: ChartPeriod; label: string }> = [
+  { value: 'minute', label: '分时' },
+  { value: 'day', label: '日K' },
+  { value: 'week', label: '周K' },
+  { value: 'month', label: '月K' },
+];
+const period = ref<ChartPeriod>('day');
+const periodLabel = computed(
+  () => periods.find((p) => p.value === period.value)?.label || 'K 线',
+);
 
 function isValidSymbol(symbol: any): boolean {
   const s = String(symbol ?? '').trim();
@@ -305,6 +372,7 @@ async function loadWatchlist() {
       selected.value = null;
       quote.value = null;
       kline.value = [];
+      timeline.value = [];
     }
     // 默认选中第一只自选，打开行情页即可看到行情与 K 线
     if (!selected.value && list.length) {
@@ -429,6 +497,7 @@ async function removeWatch(item: any) {
       selected.value = null;
       quote.value = null;
       kline.value = [];
+      timeline.value = [];
       const next = watchlist.value.find((x) => isValidSymbol(x.symbol));
       if (next) await selectStock(next.symbol);
     }
@@ -437,12 +506,20 @@ async function removeWatch(item: any) {
   }
 }
 
-async function fetchSelected(symbol: string) {
+async function fetchSelected(symbol: string, p: ChartPeriod = period.value) {
+  const quotePromise = api('GET', '/api/stock/quote', { query: { symbol } });
+  if (p === 'minute') {
+    const [q, t] = await Promise.all([
+      quotePromise,
+      api('GET', '/api/stock/timeline', { query: { symbol, range: '1d' } }),
+    ]);
+    return { quote: q, kline: [] as any[], timeline: asArray(t) };
+  }
   const [q, k] = await Promise.all([
-    api('GET', '/api/stock/quote', { query: { symbol } }),
-    api('GET', '/api/stock/kline', { query: { symbol, limit: KLINE_LIMIT, period: 'day' } }),
+    quotePromise,
+    api('GET', '/api/stock/kline', { query: { symbol, limit: KLINE_LIMIT, period: p } }),
   ]);
-  return { quote: q, kline: asArray(k) };
+  return { quote: q, kline: asArray(k), timeline: [] as any[] };
 }
 
 async function selectStock(symbol: string) {
@@ -453,33 +530,66 @@ async function selectStock(symbol: string) {
     loadingDetail.value = false;
     quote.value = null;
     kline.value = [];
+    timeline.value = [];
     detailError.value = '股票代码无效，请移除该自选后重新搜索或输入 6 位代码添加。';
     return;
   }
   loadingDetail.value = true;
+  const p = period.value;
   try {
-    const data = await fetchSelected(symbol);
-    if (selected.value?.symbol !== symbol) return;
+    const data = await fetchSelected(symbol, p);
+    if (selected.value?.symbol !== symbol || period.value !== p) return;
     quote.value = data.quote;
     kline.value = data.kline;
+    timeline.value = data.timeline;
     touchUpdated();
   } catch (e) {
     detailError.value = errorText(e);
     quote.value = null;
     kline.value = [];
+    timeline.value = [];
   } finally {
-    loadingDetail.value = false;
+    if (selected.value?.symbol === symbol && period.value === p) loadingDetail.value = false;
+  }
+}
+
+async function changePeriod(p: ChartPeriod) {
+  if (period.value === p) return;
+  period.value = p;
+  if (!selected.value || !isValidSymbol(selected.value.symbol)) {
+    kline.value = [];
+    timeline.value = [];
+    return;
+  }
+  const symbol = selected.value.symbol;
+  loadingDetail.value = true;
+  detailError.value = '';
+  kline.value = [];
+  timeline.value = [];
+  try {
+    const data = await fetchSelected(symbol, p);
+    if (selected.value?.symbol !== symbol || period.value !== p) return;
+    quote.value = data.quote;
+    kline.value = data.kline;
+    timeline.value = data.timeline;
+    touchUpdated();
+  } catch (e) {
+    detailError.value = errorText(e);
+  } finally {
+    if (selected.value?.symbol === symbol && period.value === p) loadingDetail.value = false;
   }
 }
 
 async function refreshSelected() {
   if (!selected.value || !isValidSymbol(selected.value.symbol)) return;
   const symbol = selected.value.symbol;
+  const p = period.value;
   try {
-    const data = await fetchSelected(symbol);
-    if (selected.value?.symbol !== symbol) return;
+    const data = await fetchSelected(symbol, p);
+    if (selected.value?.symbol !== symbol || period.value !== p) return;
     quote.value = data.quote;
     kline.value = data.kline;
+    timeline.value = data.timeline;
     touchUpdated();
   } catch {
     /* 轮询失败静默处理，不打断当前展示 */
@@ -507,6 +617,41 @@ function startPolling() {
     void pollMarket();
   }, POLL_INTERVAL_MS);
 }
+
+const timelineChart = computed(() => {
+  const W = 600;
+  const H = 190;
+  const padL = 4;
+  const padR = 46;
+  const padT = 8;
+  const padB = 10;
+  const empty = { W, H, padL, padR, grid: [], price: '', avg: '', preCloseY: null as number | null };
+  const data = timeline.value.filter((d) => num(d.price) > 0);
+  if (!data.length) return empty;
+  const preClose = num(quote.value?.preClose) || num(data[0].price);
+  const prices = data.map((d) => num(d.price));
+  const avgs = data.map((d) => num(d.avgPrice) || num(d.price));
+  let max = Math.max(...prices, ...avgs, preClose);
+  let min = Math.min(...prices, ...avgs, preClose);
+  if (!Number.isFinite(max) || !Number.isFinite(min) || max <= 0) return empty;
+  if (max === min) {
+    max += 1;
+    min -= 1;
+  }
+  const padding = (max - min) * 0.08;
+  max += padding;
+  min -= padding;
+  const y = (v: number) => padT + ((max - v) / (max - min)) * (H - padT - padB);
+  const x = (i: number) =>
+    data.length <= 1 ? padL + (W - padL - padR) / 2 : padL + (i * (W - padL - padR)) / (data.length - 1);
+  const price = data.map((d, i) => `${x(i)},${y(num(d.price))}`).join(' ');
+  const avg = data.map((d, i) => `${x(i)},${y(avgs[i])}`).join(' ');
+  const grid = [0, 0.5, 1].map((t) => ({
+    y: padT + (H - padT - padB) * t,
+    label: (max - (max - min) * t).toFixed(2),
+  }));
+  return { W, H, padL, padR, grid, price, avg, preCloseY: y(preClose) };
+});
 
 const ma5 = computed(() => {
   const data = kline.value;
@@ -610,6 +755,41 @@ onBeforeUnmount(() => {
   color: var(--accent);
 }
 
+.kline-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.period-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+
+.period-tab {
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.period-tab.active {
+  background: var(--surface);
+  color: var(--text-strong);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.price-dot {
+  background: var(--accent);
+}
+
+.avg-dot {
+  background: #e6a23c;
+}
+
 .kline-svg {
   width: 100%;
   height: 190px;
@@ -655,5 +835,25 @@ onBeforeUnmount(() => {
   stroke: var(--accent);
   stroke-width: 1.2;
   opacity: 0.85;
+}
+
+.kline-svg .price-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+}
+
+.kline-svg .avg-line {
+  fill: none;
+  stroke: #e6a23c;
+  stroke-width: 1;
+  opacity: 0.9;
+}
+
+.kline-svg .preclose {
+  stroke: var(--text-caption);
+  stroke-width: 0.7;
+  stroke-dasharray: 3 3;
+  opacity: 0.7;
 }
 </style>

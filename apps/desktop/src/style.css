@@ -814,6 +814,34 @@ table.data tbody tr:hover {
   height: 100%;
 }
 
+.chat-toolbar {
+  flex: 0 0 auto;
+  padding: 14px 24px 8px;
+  border-bottom: 0.5px solid var(--border);
+  background: var(--bg);
+}
+
+.chat-toolbar-inner {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.chat-toolbar-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.chat-toolbar-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .chat-scroll {
   flex: 1;
   overflow-y: auto;
@@ -906,6 +934,12 @@ table.data tbody tr:hover {
 
 .msg.user {
   align-items: flex-end;
+}
+
+.msg-user {
+  width: 100%;
+  display: flex;
+  justify-content: flex-end;
 }
 
 .msg-user .bubble {

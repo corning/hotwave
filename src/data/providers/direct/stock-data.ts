@@ -165,18 +165,78 @@ function parseTencentQuote(raw: string, symbol: string) {
   };
 }
 
+type StockSearchItem = {
+  symbol: string;
+  name: string;
+  ts_code: string;
+  type: number;
+};
+
+/** 东方财富搜索建议：按代码/名称/拼音模糊搜索，不依赖全市场列表是否已缓存。 */
+async function searchByEastmoneySuggest(query: string): Promise<StockSearchItem[]> {
+  const url =
+    `https://searchapi.eastmoney.com/api/suggest/get?input=${encodeURIComponent(query)}` +
+    `&type=14&token=D43BF722C8E33BDC906FB84D85E326E8&count=20`;
+  const json = await fetchJson<any>(url);
+  const rows = json?.QuotationCodeTable?.Data;
+  if (!Array.isArray(rows)) return [];
+  const out: StockSearchItem[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const code = String(row?.Code ?? '').trim();
+    const name = String(row?.Name ?? '').trim();
+    const classify = String(row?.Classify ?? '');
+    const secName = String(row?.SecurityTypeName ?? '');
+    if (!/^\d{6}$/.test(code) || !name) continue;
+    // 与 APP 的自选搜索保持一致：只返回 A 股、交易所基金（ETF/LOF）与京市股票，过滤港股/美股/场外基金/指数
+    if (!['AStock', 'Fund', 'NEEQ'].includes(classify)) continue;
+    let market: 'sh' | 'sz' | 'bj';
+    if (classify === 'NEEQ' || secName === '京A') market = 'bj';
+    else if (String(row?.QuoteID ?? '').startsWith('1.') || String(row?.MarketType ?? '') === '1') market = 'sh';
+    else if (String(row?.QuoteID ?? '').startsWith('0.') || String(row?.MarketType ?? '') === '2') market = 'sz';
+    else market = stockPrefixByCode(code) as 'sh' | 'sz' | 'bj';
+    // 京市 920xxx 等新代码按裸代码会被前缀推断成沪市，必须保留 bj 前缀
+    const symbol = market === 'bj' ? `bj${code}` : code;
+    const key = `${market}${code}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      symbol,
+      name,
+      ts_code: `${code}.${market.toUpperCase()}`,
+      type: classify === 'Fund' ? 2 : 1,
+    });
+  }
+  return out;
+}
+
 export async function searchStocks(_userId: number, q: string) {
   const query = q.trim();
   if (!query) return [];
   const key = `search:${query}`;
   const cached = getCache<unknown[]>(key);
   if (cached) return cached;
-  const list = await getStockList();
   const lower = query.toLowerCase();
-  const result = list
-    .filter((s) => s.symbol.includes(lower) || s.name.toLowerCase().includes(lower) || s.ts_code.toLowerCase().includes(lower))
-    .slice(0, 20);
-  return setCache(key, result, 60_000);
+
+  let result: StockSearchItem[] = [];
+  try {
+    result = await searchByEastmoneySuggest(query);
+  } catch {
+    /* 搜索建议接口异常时回退到本地全市场列表 */
+  }
+  if (!result.length) {
+    const list = await getStockList();
+    result = list
+      .filter((s) => s.symbol.includes(lower) || s.name.toLowerCase().includes(lower) || s.ts_code.toLowerCase().includes(lower))
+      .slice(0, 20);
+  }
+  // 精确代码/名称优先，其余保持接口返回顺序
+  const exact = (s: StockSearchItem) =>
+    s.symbol.toLowerCase() === lower ||
+    s.ts_code.toLowerCase() === lower ||
+    s.name.toLowerCase() === lower;
+  result.sort((a, b) => Number(exact(b)) - Number(exact(a)));
+  return setCache(key, result.slice(0, 20), 60_000);
 }
 
 export async function getStockQuote(symbol: string) {

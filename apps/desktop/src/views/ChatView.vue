@@ -1,5 +1,37 @@
 <template>
   <div class="view chat-view">
+    <div class="chat-toolbar">
+      <div class="chat-toolbar-inner">
+        <div class="chat-toolbar-title">
+          对话记录
+          <span class="muted" style="font-size: 12px; font-weight: 400; margin-left: 8px">
+            {{ date || '最近' }}
+          </span>
+        </div>
+        <div class="chat-toolbar-actions">
+          <span class="muted" style="font-size: 12px">按日期</span>
+          <input
+            v-model="date"
+            type="date"
+            class="input"
+            style="width: 150px"
+            title="选择日期查看当天对话"
+            :disabled="sending || loading"
+            @change="onDateChange"
+          />
+          <button
+            v-if="date"
+            class="btn small ghost"
+            type="button"
+            :disabled="sending || loading"
+            @click="clearDate"
+          >
+            查看最近
+          </button>
+        </div>
+      </div>
+    </div>
+
     <div class="chat-scroll" ref="scrollEl" @scroll="onScroll">
       <div class="chat-column">
         <div v-if="loading" class="empty">
@@ -8,23 +40,33 @@
         </div>
 
         <div v-else-if="messages.length === 0" class="hero">
-          <div class="hero-mark">
-            <AppIcon name="wave" :size="24" />
-          </div>
-          <h1>今天想了解哪只股票？</h1>
-          <p>对话投研、行情查询、模拟 / 实盘交易、实时监控与盘中简报。</p>
-          <div class="suggestions">
-            <button
-              v-for="s in suggestions"
-              :key="s"
-              class="suggestion"
-              type="button"
-              @click="input = s; focusAndSend()"
-            >
-              <AppIcon name="spark" :size="14" />
-              <span>{{ s }}</span>
-            </button>
-          </div>
+          <template v-if="date">
+            <div class="hero-mark">
+              <AppIcon name="wave" :size="24" />
+            </div>
+            <h1>{{ date }} 没有对话记录</h1>
+            <p>可以选择其他日期查看当天历史，或回到最近对话继续提问。</p>
+            <button class="btn small" type="button" @click="clearDate">查看最近对话</button>
+          </template>
+          <template v-else>
+            <div class="hero-mark">
+              <AppIcon name="wave" :size="24" />
+            </div>
+            <h1>今天想了解哪只股票？</h1>
+            <p>对话投研、行情查询、模拟 / 实盘交易、实时监控与盘中简报。</p>
+            <div class="suggestions">
+              <button
+                v-for="s in suggestions"
+                :key="s"
+                class="suggestion"
+                type="button"
+                @click="input = s; focusAndSend()"
+              >
+                <AppIcon name="spark" :size="14" />
+                <span>{{ s }}</span>
+              </button>
+            </div>
+          </template>
         </div>
 
         <template v-else>
@@ -143,6 +185,7 @@ const loading = ref(true);
 const loadingMore = ref(false);
 const hasMore = ref(false);
 const input = ref('');
+const date = ref('');
 const sending = ref(false);
 const scrollEl = ref<HTMLElement | null>(null);
 const bottomEl = ref<HTMLElement | null>(null);
@@ -157,6 +200,32 @@ const suggestions = [
   '检查当前持仓与账户状态',
 ];
 
+function nextDayStr(d: string): string {
+  const [y, m, day] = d.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, day));
+  dt.setUTCDate(dt.getUTCDate() + 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+function historyQuery(extra: Record<string, any> = {}): Record<string, any> {
+  const query: Record<string, any> = { limit: 50, ...extra };
+  if (date.value) {
+    query.date = date.value;
+    // 单日查询使用 [date, 次日) 作为上界，避免跨天
+    query.beforeDate = nextDayStr(date.value);
+  }
+  return query;
+}
+
+async function onDateChange() {
+  await loadHistory();
+}
+
+async function clearDate() {
+  date.value = '';
+  await loadHistory();
+}
+
 function mapRow(row: any): ChatMessage {
   return {
     id: String(row.id ?? `${Date.now()}-${Math.random()}`),
@@ -169,7 +238,7 @@ function mapRow(row: any): ChatMessage {
 async function loadHistory() {
   loading.value = true;
   try {
-    const r = await callRaw('GET', '/api/chat/history', { query: { limit: 50 } });
+    const r = await callRaw('GET', '/api/chat/history', { query: historyQuery() });
     if (r && Array.isArray(r.messages)) {
       messages.value = r.messages.map(mapRow);
       hasMore.value = !!r.hasMore;
@@ -197,7 +266,7 @@ async function loadMore() {
   const prevHeight = el?.scrollHeight ?? 0;
   try {
     const r = await callRaw('GET', '/api/chat/history', {
-      query: { limit: 50, before: oldest.id },
+      query: historyQuery({ before: oldest.id }),
     });
     if (r && Array.isArray(r.messages)) {
       const older = r.messages.map(mapRow);
@@ -228,7 +297,8 @@ function autoGrow() {
   const el = textareaEl.value;
   if (!el) return;
   el.style.height = 'auto';
-  el.style.height = Math.min(el.scrollHeight, 200) + 'px';
+  // border-box 下 scrollHeight 含 padding；加 2px 余量，避免单行文字因 1px 溢出被算成两行
+  el.style.height = Math.min(el.scrollHeight + 2, 200) + 'px';
 }
 
 function focusComposer() {
