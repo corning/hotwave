@@ -17,12 +17,22 @@
         <div class="split">
           <div>
             <div class="search-row">
-              <input
-                v-model="keyword"
-                class="input"
-                placeholder="搜索股票代码或名称，例如 000001 / 平安银行"
-                @keydown.enter="doSearch"
-              />
+              <div class="search-input-wrap">
+                <input
+                  v-model="keyword"
+                  class="input"
+                  placeholder="搜索股票代码或名称，例如 000001 / 平安银行"
+                  @keydown.enter="doSearch"
+                />
+                <button
+                  v-if="keyword || searchResults.length"
+                  class="search-clear"
+                  title="清空搜索"
+                  @click="clearSearch"
+                >
+                  <AppIcon name="x" :size="13" />
+                </button>
+              </div>
               <button class="btn" :disabled="searching" @click="doSearch">
                 <AppIcon name="search" :size="14" />搜索
               </button>
@@ -37,14 +47,22 @@
             </div>
 
             <div v-if="searchResults.length" class="search-results">
-              <div v-for="r in searchResults" :key="r.symbol" class="search-result">
-                <div>
-                  <div>{{ r.name || r.symbol }}</div>
-                  <div class="code">{{ r.symbol }} · {{ r.tsCode || r.ts_code || '' }}</div>
-                </div>
-                <button class="btn small" @click="addWatch(r)">
-                  <AppIcon name="plus" :size="12" />自选
+              <div class="search-results-head">
+                <span class="muted">搜索结果 · {{ searchResults.length }}</span>
+                <button class="icon-btn" title="关闭搜索结果" @click="closeResults">
+                  <AppIcon name="x" :size="13" />
                 </button>
+              </div>
+              <div class="search-results-list">
+                <div v-for="r in searchResults" :key="r.symbol" class="search-result">
+                  <div>
+                    <div>{{ r.name || r.symbol }}</div>
+                    <div class="code">{{ r.symbol }} · {{ r.tsCode || r.ts_code || '' }}</div>
+                  </div>
+                  <button class="btn small" @click="addWatch(r)">
+                    <AppIcon name="plus" :size="12" />自选
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -266,6 +284,7 @@ const detailError = ref('');
 const lastUpdated = ref('');
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let pollingInFlight = false;
+let searchSeq = 0;
 
 const POLL_INTERVAL_MS = 2000;
 const KLINE_LIMIT = 60;
@@ -420,17 +439,35 @@ async function reload() {
 async function doSearch() {
   const q = keyword.value.trim();
   if (!q) return;
+  const seq = ++searchSeq;
   searching.value = true;
   try {
     const r = await callRaw('GET', '/api/stock/search', { query: { q } });
+    if (seq !== searchSeq) return;
     const payload = r && r.ok === true ? r.payload : r;
     searchResults.value = asArray(payload);
     if (!searchResults.value.length) toast('没有找到匹配的股票', 'info');
   } catch (e) {
+    if (seq !== searchSeq) return;
     toast(errorText(e), 'error');
   } finally {
-    searching.value = false;
+    if (seq === searchSeq) searching.value = false;
   }
+}
+
+/** 清空搜索文字与结果；同时忽略仍在途的搜索响应，避免结果被旧请求重新填回。 */
+function clearSearch() {
+  searchSeq += 1;
+  keyword.value = '';
+  searchResults.value = [];
+  searching.value = false;
+}
+
+/** 只关闭搜索结果列表，保留搜索框文字，方便修改后重新搜索。 */
+function closeResults() {
+  searchSeq += 1;
+  searchResults.value = [];
+  searching.value = false;
 }
 
 async function addDirect() {
@@ -442,9 +479,11 @@ async function addDirect() {
     return;
   }
   // 输入的是名称：先搜索；唯一匹配直接添加，多条则让用户从结果中选择
+  const seq = ++searchSeq;
   searching.value = true;
   try {
     const r = await callRaw('GET', '/api/stock/search', { query: { q: raw } });
+    if (seq !== searchSeq) return;
     const list = asArray(r && r.ok === true ? r.payload : r);
     searchResults.value = list;
     if (list.length === 1) {
@@ -455,9 +494,10 @@ async function addDirect() {
       toast('未找到匹配股票，请输入 6 位股票代码或完整名称', 'error');
     }
   } catch (e) {
+    if (seq !== searchSeq) return;
     toast(errorText(e), 'error');
   } finally {
-    searching.value = false;
+    if (seq === searchSeq) searching.value = false;
   }
 }
 
@@ -730,6 +770,61 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.search-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.search-input-wrap .input {
+  width: 100%;
+  padding-right: 32px;
+}
+
+.search-clear {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--text-caption);
+}
+
+.search-clear:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.search-results-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 4px 12px;
+  border-bottom: 0.5px solid var(--border);
+  font-size: 11.5px;
+}
+
+.search-results-head .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.search-results-list {
+  max-height: 265px;
+  overflow-y: auto;
+}
+
+.search-result {
+  min-height: 53px;
+  box-sizing: border-box;
+}
+
 .legend-dot {
   display: inline-block;
   width: 7px;

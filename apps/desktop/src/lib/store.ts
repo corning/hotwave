@@ -39,7 +39,11 @@ export const store = reactive({
   checking: true,
   agent: null as any,
   overview: {
+    mode: 'paper' as 'paper' | 'live',
+    liveReady: false,
     account: null as any,
+    accountError: '',
+    accountLoading: false,
     monitor: null as any,
   },
   unreadReports: 0,
@@ -115,16 +119,55 @@ export async function refreshAgent() {
   }
 }
 
+let overviewSeq = 0;
+
+/**
+ * 刷新右侧运行概览。
+ * 账户数据按当前交易模式（TRADE_MODE）取数，切换模式后不再固定展示模拟账户；
+ * 模式变化或请求失败时先清掉旧账户，避免慢请求/失败时继续显示上一模式的数据。
+ */
 export async function refreshOverview() {
+  const seq = ++overviewSeq;
+  let mode = store.overview.mode;
   try {
-    const acct = await callRaw('GET', '/api/account/summary', { query: { mode: 'paper' } });
-    if (acct && acct.ok === true) store.overview.account = acct.payload;
+    const status = await callRaw('GET', '/api/trades/status');
+    if (seq !== overviewSeq) return;
+    if (status && status.ok === true && status.payload) {
+      const nextMode: 'paper' | 'live' = status.payload.mode === 'live' ? 'live' : 'paper';
+      store.overview.liveReady = status.payload.liveReady === true;
+      if (nextMode !== store.overview.mode) {
+        store.overview.mode = nextMode;
+        store.overview.account = null;
+        store.overview.accountError = '';
+      }
+      mode = nextMode;
+    }
   } catch {
-    /* ignore */
+    /* 交易状态获取失败时沿用上一次模式 */
   }
+
+  store.overview.accountLoading = true;
+  try {
+    const acct = await callRaw('GET', '/api/account/summary', { query: { mode } });
+    if (seq !== overviewSeq) return;
+    if (acct && acct.ok === true) {
+      store.overview.account = acct.payload;
+      store.overview.accountError = '';
+    } else {
+      store.overview.account = null;
+      store.overview.accountError = String(acct?.error || '账户数据获取失败');
+    }
+  } catch (e) {
+    if (seq !== overviewSeq) return;
+    store.overview.account = null;
+    store.overview.accountError = `账户数据获取失败：${String(e)}`;
+  } finally {
+    if (seq === overviewSeq) store.overview.accountLoading = false;
+  }
+
   try {
     const mon = await callRaw('GET', '/api/monitor/status');
-    if (mon && mon.ok === true) store.overview.monitor = mon.payload;
+    if (seq === overviewSeq && mon && mon.ok === true) store.overview.monitor = mon.payload;
   } catch {
     /* ignore */
   }

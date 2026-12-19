@@ -162,17 +162,37 @@
       </div>
 
       <div class="panel-card">
-        <div class="title">模拟账户</div>
-        <div class="panel-big">{{ fmtMoney(store.overview.account?.totalAssets ?? 0) }}</div>
-        <div class="panel-sub">总资产</div>
-        <div class="panel-stat" style="margin-top: 8px">
-          <span class="label">可用资金</span>
-          <span class="value">{{ fmtMoney(store.overview.account?.availableFunds ?? 0) }}</span>
+        <div class="title">
+          {{ store.overview.mode === 'live' ? '实盘账户' : '模拟账户' }}
+          <span
+            v-if="store.overview.mode === 'live' && !store.overview.liveReady"
+            class="tag warn"
+            style="margin-left: 6px"
+          >
+            实盘未就绪
+          </span>
         </div>
-        <div class="panel-stat">
-          <span class="label">持仓市值</span>
-          <span class="value">{{ fmtMoney(store.overview.account?.positionMarketValue ?? 0) }}</span>
-        </div>
+        <template v-if="store.overview.account">
+          <div class="panel-big">{{ fmtMoney(store.overview.account.totalAssets ?? 0) }}</div>
+          <div class="panel-sub">总资产</div>
+          <div class="panel-stat" style="margin-top: 8px">
+            <span class="label">可用资金</span>
+            <span class="value">{{ fmtMoney(store.overview.account.availableFunds ?? 0) }}</span>
+          </div>
+          <div class="panel-stat">
+            <span class="label">持仓市值</span>
+            <span class="value">{{ fmtMoney(store.overview.account.positionMarketValue ?? 0) }}</span>
+          </div>
+        </template>
+        <template v-else-if="store.overview.accountError">
+          <div class="panel-sub" style="word-break: break-word">
+            {{ store.overview.accountError }}
+          </div>
+        </template>
+        <template v-else>
+          <div class="panel-big">{{ store.overview.accountLoading ? '…' : '—' }}</div>
+          <div class="panel-sub">总资产</div>
+        </template>
         <button class="btn ghost small" style="margin-top: 8px" @click="selectView('portfolio')">
           查看交易
         </button>

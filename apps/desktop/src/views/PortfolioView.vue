@@ -37,17 +37,17 @@
         <div class="stat-grid">
           <div class="stat">
             <div class="stat-label">总资产</div>
-            <div class="stat-value">{{ fmtMoney(account?.totalAssets) }}</div>
+            <div class="stat-value">{{ account ? fmtMoney(account.totalAssets) : '—' }}</div>
             <div class="stat-foot">{{ mode === 'live' ? '真实资金账户' : '模拟盘' }}</div>
           </div>
           <div class="stat">
             <div class="stat-label">可用资金</div>
-            <div class="stat-value">{{ fmtMoney(account?.availableFunds) }}</div>
+            <div class="stat-value">{{ account ? fmtMoney(account.availableFunds) : '—' }}</div>
             <div class="stat-foot">可立即用于买入</div>
           </div>
           <div class="stat">
             <div class="stat-label">持仓市值</div>
-            <div class="stat-value">{{ fmtMoney(account?.positionMarketValue) }}</div>
+            <div class="stat-value">{{ account ? fmtMoney(account.positionMarketValue) : '—' }}</div>
             <div class="stat-foot">按最新价估算</div>
           </div>
         </div>
@@ -90,7 +90,8 @@
           成交记录 <span class="count">· 共 {{ tradeTotal }} 条</span>
         </div>
         <div class="card" style="padding: 4px 0">
-          <div v-if="!trades.length" class="empty">暂无成交记录</div>
+          <div v-if="loading" class="empty"><div class="spinner"></div></div>
+          <div v-else-if="!trades.length" class="empty">暂无成交记录</div>
           <div v-else class="table-wrap">
             <table class="data">
               <thead>
@@ -132,7 +133,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import AppIcon from '../components/AppIcon.vue';
-import { api, callRaw } from '../lib/api';
+import { callRaw } from '../lib/api';
 import {
   asArray,
   errorText,
@@ -143,7 +144,7 @@ import {
   num,
   pctClass,
 } from '../lib/format';
-import { toast } from '../lib/store';
+import { store } from '../lib/store';
 
 const mode = ref<'paper' | 'live'>('paper');
 const account = ref<any | null>(null);
@@ -152,6 +153,7 @@ const trades = ref<any[]>([]);
 const tradeTotal = ref(0);
 const status = ref<any | null>(null);
 const loading = ref(false);
+let loadSeq = 0;
 
 const positions = computed(() => asArray(account.value?.positions));
 
@@ -170,51 +172,73 @@ function tradeStatusText(s: string): string {
   }
 }
 
+/** 切换模式时先清空上一模式的数据，避免接口较慢时仍展示旧账户/旧成交。 */
+function resetResults() {
+  account.value = null;
+  accountError.value = '';
+  trades.value = [];
+  tradeTotal.value = 0;
+}
+
 async function load() {
+  const seq = ++loadSeq;
+  const requestedMode = mode.value;
   loading.value = true;
   accountError.value = '';
   try {
-    try {
-      const acct = await api('GET', '/api/account/summary', { query: { mode: mode.value } });
-      account.value = acct;
-      positions.value = asArray(acct?.positions);
-    } catch (e) {
+    const acct = await callRaw('GET', '/api/account/summary', { query: { mode: requestedMode } });
+    if (seq !== loadSeq) return;
+    if (acct && acct.ok === true) {
+      account.value = acct.payload;
+    } else {
       account.value = null;
-      positions.value = [];
-      accountError.value = errorText(e);
+      accountError.value = String(acct?.error || '账户数据获取失败');
     }
 
-    try {
-      const r = await callRaw('GET', '/api/trades', {
-        query: { mode: mode.value, page: 1, pageSize: 30 },
-      });
-      const payload = r && r.ok === true ? r.payload : r;
-      trades.value = asArray(payload?.rows);
-      tradeTotal.value = num(payload?.total);
-    } catch (e) {
-      trades.value = [];
-      tradeTotal.value = 0;
-    }
+    const r = await callRaw('GET', '/api/trades', {
+      query: { mode: requestedMode, page: 1, pageSize: 30 },
+    });
+    if (seq !== loadSeq) return;
+    const payload = r && r.ok === true ? r.payload : r;
+    trades.value = asArray(payload?.rows);
+    tradeTotal.value = num(payload?.total);
 
-    try {
-      const st = await callRaw('GET', '/api/trades/status');
-      if (st && st.ok === true) status.value = st.payload;
-    } catch {
-      /* ignore */
-    }
+    const st = await callRaw('GET', '/api/trades/status');
+    if (seq !== loadSeq) return;
+    if (st && st.ok === true) status.value = st.payload;
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    accountError.value = errorText(e);
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
 function switchMode(m: 'paper' | 'live') {
   if (mode.value === m) return;
   mode.value = m;
+  resetResults();
   void load();
 }
 
-onMounted(() => {
-  void load();
+onMounted(async () => {
+  const seq = ++loadSeq;
+  loading.value = true;
+  try {
+    const st = await callRaw('GET', '/api/trades/status');
+    if (seq !== loadSeq) return;
+    if (st && st.ok === true && st.payload) {
+      status.value = st.payload;
+      mode.value = st.payload.mode === 'live' ? 'live' : 'paper';
+    } else {
+      mode.value = store.overview.mode === 'live' ? 'live' : 'paper';
+    }
+  } catch {
+    if (seq !== loadSeq) return;
+    mode.value = store.overview.mode === 'live' ? 'live' : 'paper';
+  }
+  if (seq !== loadSeq) return;
+  await load();
 });
 </script>
 
