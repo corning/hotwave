@@ -1,6 +1,6 @@
 # Changelog
 
-## 未发布
+## 0.2.7（核心 0.2.5 / 桌面端 0.2.6）
 
 ### 核心 / CLI
 
@@ -12,6 +12,10 @@
 - 安装/更新 CLI、启动或重启本地运行时前检查 Node.js 版本；低于 22.12 时直接给出可操作的错误提示，不再启动失败后只显示日志里的 `ERR_REQUIRE_ESM`。
 - 设置页 Node.js 版本不满足要求时显示「需要 Node.js 22.12+」提示。
 - README 增加 Windows 安装后遇到 `ERR_REQUIRE_ESM` / `Node.js v20.x` 的排障说明。
+
+### 客户端安装包
+
+- 桌面端 0.2.6（macOS x64 DMG / Windows x64 NSIS）与手机端 1.0.1（Android APK / HarmonyOS HAP）随 GitHub Release v0.2.7 发布；核心 npm 包 `hotwave@0.2.5` 同步发布。
 
 ## 0.2.6（桌面端 0.2.5）
 

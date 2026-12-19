@@ -141,7 +141,7 @@ interface DownloadItem {
   qr: string;
 }
 
-const RELEASE_TAG = 'v0.2.6';
+const RELEASE_TAG = 'v0.2.7';
 const DOWNLOADS = [
   {
     title: 'Android APK',
