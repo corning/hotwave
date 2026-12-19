@@ -93,9 +93,11 @@ Windows 安装包未签名，浏览器下载后可能弹出「Windows 已保护�
 
 > 上述操作只会放行当前这个安装包，不会关闭系统 SmartScreen；请务必确认安装包来源和 SHA256 校验值。重新下载新版本后可能需要再次放行。安装包需要 WebView2 运行时（Windows 11 / 新版 Windows 10 通常已自带）。
 
+> **Node.js 版本**：HotWave 需要 Node.js 22.12 或更高版本（推荐 Node.js 22 LTS 最新版）。若启动时提示 `ERR_REQUIRE_ESM` 或日志末尾出现 `Node.js v20.x`，说明当前使用的是过旧的 Node.js；请安装 [Node.js 22 LTS](https://nodejs.org/) 或使用 nvm 执行 `nvm use 22` 后重新打开桌面端/终端。
+
 > **运行时自动安装与更新**：桌面端安装时会检查本机 HotWave 核心运行时（`hotwave` 命令或 `~/.hotwave` 数据目录），并比较 CLI 版本与 npm 上的最新版本。
 > Windows 安装器在安装阶段执行 `npm install -g hotwave@latest --registry=https://registry.npmmirror.com`（未安装则安装、已安装但不是最新则更新）；macOS DMG 为拖拽安装、无法执行脚本，桌面端每个版本首次启动时做同样的版本检查与安装/更新。
-> 安装/更新统一使用国内 npm 镜像 `--registry=https://registry.npmmirror.com`，依赖本机已有 Node.js 22+（npm）与网络；未检测到 npm 时会提示先安装 Node.js。
+> 安装/更新统一使用国内 npm 镜像 `--registry=https://registry.npmmirror.com`，依赖本机已有 Node.js 22.12+（npm）与网络；未检测到 npm 时会提示先安装 Node.js。
 >
 > **本地运行时自动启动**：如果未在设置页配置远程服务器地址（运行时地址为本机回环地址），桌面端启动时会检查本地 HotWave 运行时是否已启动；未启动则自动执行 `hotwave start`，等待健康检查通过后连接（CLI 未安装或不是最新时会先安装/更新）。配置了远程地址时不会自动启动本地运行时。
 
@@ -256,7 +258,7 @@ hotwave/
 
 ### 5.1 环境要求
 
-- **Node.js >= 22**
+- **Node.js >= 22.12**
 - **pnpm >= 10**（仓库锁定 10.23）
 - **模型 API Key**：ANTHROPIC_API_KEY 或 OPENAI_API_KEY
 - **Tailscale**（手机远程访问时需要）

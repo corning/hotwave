@@ -12,7 +12,7 @@
   Pop $1
   IntCmp $0 0 hw_hw_update
 
-  MessageBox MB_ICONINFORMATION|MB_OK "未检测到 Node.js / npm，无法自动安装或更新 HotWave 核心运行时。$\r$\n$\r$\n请先安装 Node.js 22 或更高版本（https://nodejs.org/），然后在终端执行：$\r$\n    npm install -g hotwave@latest --registry=https://registry.npmmirror.com" /SD IDOK
+  MessageBox MB_ICONINFORMATION|MB_OK "未检测到 Node.js / npm，无法自动安装或更新 HotWave 核心运行时。$\r$\n$\r$\n请先安装 Node.js 22.12 或更高版本（https://nodejs.org/），然后在终端执行：$\r$\n    npm install -g hotwave@latest --registry=https://registry.npmmirror.com" /SD IDOK
   Goto hw_hw_done
 
 hw_hw_update:

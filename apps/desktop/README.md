@@ -35,9 +35,9 @@
 
 - **检测依据**：`hotwave` 命令（PATH / npm 全局目录）、`~/.hotwave` 数据目录、或运行时已在线，任一成立即视为已安装；同时检测 npm 与 Node.js 版本。
 - **版本比较**：运行 `hotwave --version` 与 `npm view hotwave version --registry=https://registry.npmmirror.com` 比较已安装版本和 npm 最新版本；不是最新版时标记为可更新。
-- **Windows（NSIS 安装器）**：`src-tauri/nsis/hooks.nsh` 的 `NSIS_HOOK_POSTINSTALL` 在安装阶段直接执行 `npm install -g hotwave@latest --registry=https://registry.npmmirror.com`（未安装则安装、已安装但不是最新则更新）；没有 npm 时弹窗提示先安装 Node.js 22+。
+- **Windows（NSIS 安装器）**：`src-tauri/nsis/hooks.nsh` 的 `NSIS_HOOK_POSTINSTALL` 在安装阶段直接执行 `npm install -g hotwave@latest --registry=https://registry.npmmirror.com`（未安装则安装、已安装但不是最新则更新）；没有 npm 时弹窗提示先安装 Node.js 22.12+。
 - **macOS（DMG）**：DMG 拖拽安装无法执行脚本，桌面端每个版本首次启动时都会检查一次（即使运行时在线）：未安装则自动安装，已安装但不是最新版则自动执行 `npm install -g hotwave@latest --registry=https://registry.npmmirror.com` 更新；之后运行时不可用时也会检查。状态与「更新 HotWave」按钮显示在离线横幅与「设置 → HotWave 运行时」中，可手动重试。
-- 自动安装/更新统一附加 `--registry=https://registry.npmmirror.com`（国内 npm 镜像），需要本机已有 Node.js 22+ 与 npm 以及网络。
+- 自动安装/更新统一附加 `--registry=https://registry.npmmirror.com`（国内 npm 镜像），需要本机已有 Node.js 22.12+ 与 npm 以及网络。
 - **实盘 OCR（ddddocr-node）**：OCR 已随 `hotwave` npm 依赖内置，运行时启动后在后台做一次模型与原生依赖自检，无需 Python / venv / pip。设置页「HotWave 运行时」卡片显示 OCR 状态（ddddocr-node 版本、Node 版本）并提供「检测 OCR」按钮；`hotwave ocr status` / `hotwave ocr selftest` 也可手动查看与检测。
 - **Windows 静默运行**：桌面端调用 `hotwave` / `npm` / `node` / `tasklist` / `taskkill` 等控制台程序时统一使用 `CREATE_NO_WINDOW`，点击设置、检测运行时、重启运行时或启动本地运行时都不会弹出控制台窗口。
 - **升级后自动重启本地运行时**：桌面端启动、CLI 安装/更新完成或点击「检测」时会比较正在运行的本地运行时版本（`/api/health`）与已安装 CLI 版本；不一致时自动重启运行时，避免旧进程继续引用升级前已删除的代码或文件。设置页显示「当前版本」与「运行中版本」，不一致时给出提示。
@@ -127,6 +127,7 @@ apps/desktop/
 
   或打开「系统设置 → 隐私与安全性 → 安全性」，找到 HotWave 的拦截记录点击「仍要打开」并确认。命令只移除本次下载的隔离属性，不关闭其他应用的 Gatekeeper；请确认安装包来自本仓库 Release。
 - Windows：未签名，浏览器下载后可能触发 Microsoft Defender SmartScreen「Windows 已保护你的电脑」提示。请先确认安装包来自本仓库 Release 并核对 `SHA256SUMS-desktop.txt`，然后在弹窗中点击「更多信息 → 仍要运行」；也可以先右键安装包 → 属性 → 勾选「解除锁定」，或执行 `Unblock-File .\HotWave-0.2.5-windows-x64-setup.exe` 后再运行。若仍提示，继续使用「更多信息 → 仍要运行」放行。上述操作不会关闭系统 SmartScreen，重新下载新版本后可能需要再次放行；NSIS 安装包需要 WebView2 运行时（Windows 11 与新版 Windows 10 通常已自带）。
+- Node.js：需要 Node.js 22.12 或更高版本（推荐 Node.js 22 LTS 最新版）；若运行时启动报 `ERR_REQUIRE_ESM` 或日志出现 `Node.js v20.x`，请升级 Node.js 22 LTS（或 `nvm use 22`）后重新打开桌面端。桌面端会在启动/重启本地运行时前检查 Node 版本并给出明确提示。
 - Windows 包从 macOS 交叉编译：需要 `cargo-xwin`、`rustup target add x86_64-pc-windows-msvc`、`llvm-rc`（可设 `RC=...`）和 `makensis`，然后执行 `npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis`。
 
 ## 许可

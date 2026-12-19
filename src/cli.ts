@@ -684,6 +684,20 @@ const argv = process.argv.slice(2);
 
 const cmd = argv[0] || 'help';
 
+// Node 版本守卫：必须放在动态加载 runtime/server 之前，否则旧版 Node 会在
+// 依赖导入阶段抛出 ERR_REQUIRE_ESM（例如 http-cookie-agent 的 require(ESM)），
+// 用户只会看到一长串内部栈而不是可操作的升级提示。
+const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+const nodeSupported = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 12);
+const infoCommands = ['version', '--version', '-v', 'help', '--help', '-h'];
+if (Number.isFinite(nodeMajor) && !nodeSupported && !infoCommands.includes(cmd)) {
+  console.error(
+    'hotwave 需要 Node.js 22.12 或更高版本；当前为 ' + process.version + '。\n' +
+      '  请安装 Node.js 22 LTS（https://nodejs.org/），或使用 nvm use 22 后重新打开终端/桌面端再试。',
+  );
+  process.exit(1);
+}
+
 switch (cmd) {
   case 'init':
     await cmdInit(argv.slice(1));

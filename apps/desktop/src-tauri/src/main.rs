@@ -461,6 +461,7 @@ struct RuntimeEnvView {
     home_exists: bool,
     npm_path: Option<String>,
     node_version: Option<String>,
+    node_supported: bool,
     runtime_online: bool,
     home: String,
     /// 已安装 hotwave CLI 的版本
@@ -633,6 +634,30 @@ fn detect_node_version() -> Option<String> {
         return None;
     }
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn node_version_parts(version: &str) -> Option<(u32, u32)> {
+    let mut parts = version.trim().trim_start_matches('v').split('.');
+    let major = parts.next()?.parse::<u32>().ok()?;
+    let minor = parts.next().unwrap_or("0").parse::<u32>().ok()?;
+    Some((major, minor))
+}
+
+fn node_version_supported(version: Option<&str>) -> bool {
+    version
+        .and_then(node_version_parts)
+        .map(|(major, minor)| major > 22 || (major == 22 && minor >= 12))
+        .unwrap_or(false)
+}
+
+fn node_version_requirement_message(version: Option<&str>) -> String {
+    match version {
+        Some(v) => format!(
+            "当前 Node.js 版本为 {v}，HotWave 需要 Node.js 22.12 或更高版本。\
+             请安装 Node.js 22 LTS（https://nodejs.org/）或使用 nvm use 22 后重新打开桌面端再试。"
+        ),
+        None => "未检测到 Node.js 22.12 或更高版本。请先安装 Node.js 22 LTS 后重新打开桌面端再试。".to_string(),
+    }
 }
 
 fn tail_text(s: &str, max_chars: usize) -> String {
@@ -843,6 +868,7 @@ async fn check_hotwave(state: State<'_, AppState>) -> Result<RuntimeEnvView, Str
         cli_path: cli.map(|p| p.to_string_lossy().to_string()),
         home_exists,
         npm_path: npm.map(|p| p.to_string_lossy().to_string()),
+        node_supported: node_version_supported(node_version.as_deref()),
         node_version,
         runtime_online: online,
         home: cfg.home.clone(),
@@ -859,6 +885,16 @@ async fn install_hotwave(state: State<'_, AppState>) -> Result<InstallResult, St
     let cli = find_tool("hotwave");
     let home_exists = PathBuf::from(&cfg.home).is_dir();
     let was_installed = cli.is_some() || home_exists || runtime_health(&cfg).await;
+
+    let node_version = detect_node_version();
+    if !node_version_supported(node_version.as_deref()) {
+        return Ok(InstallResult {
+            ok: false,
+            installed: was_installed,
+            message: node_version_requirement_message(node_version.as_deref()),
+            output: String::new(),
+        });
+    }
 
     if let Some(cli_path) = cli.clone() {
         if let Some(npm_path) = find_tool("npm") {
@@ -885,7 +921,7 @@ async fn install_hotwave(state: State<'_, AppState>) -> Result<InstallResult, St
         return Ok(InstallResult {
             ok: false,
             installed: was_installed,
-            message: "未找到 npm：安装或更新 HotWave 需要 Node.js 22 或更高版本，请先安装 Node.js 后重试".to_string(),
+            message: "未找到 npm：安装或更新 HotWave 需要 Node.js 22.12 或更高版本，请先安装 Node.js 后重试".to_string(),
             output: String::new(),
         });
     };
@@ -1136,6 +1172,15 @@ async fn restart_hotwave_runtime(state: State<'_, AppState>) -> Result<RuntimeAc
     }
 
     // 先确认能启动新实例，再停止旧实例，避免“旧实例已停但新实例起不来”
+    let node_version = detect_node_version();
+    if !node_version_supported(node_version.as_deref()) {
+        return Ok(RuntimeActionResult {
+            ok: false,
+            message: node_version_requirement_message(node_version.as_deref()),
+            output: String::new(),
+        });
+    }
+
     let Some(cli) = find_tool("hotwave") else {
         return Ok(RuntimeActionResult {
             ok: false,
@@ -1680,5 +1725,20 @@ mod tests {
         assert_eq!(clean_version("v1.2.3").as_deref(), Some("1.2.3"));
         assert_eq!(clean_version("hotwave 0.2.1"), None);
         assert_eq!(clean_version(""), None);
+    }
+
+    #[test]
+    fn node_version_requires_22_12_or_newer() {
+        assert_eq!(node_version_parts("v20.13.1"), Some((20, 13)));
+        assert_eq!(node_version_parts("24.24.0"), Some((24, 24)));
+        assert_eq!(node_version_parts("not-a-version"), None);
+        assert_eq!(node_version_supported(Some("v20.13.1")), false);
+        assert_eq!(node_version_supported(Some("v22.0.0")), false);
+        assert_eq!(node_version_supported(Some("v22.11.0")), false);
+        assert_eq!(node_version_supported(Some("v22.12.0")), true);
+        assert_eq!(node_version_supported(Some("v24.24.0")), true);
+        assert_eq!(node_version_supported(None), false);
+        assert!(node_version_requirement_message(Some("v20.13.1")).contains("22.12"));
+        assert!(node_version_requirement_message(None).contains("Node.js 22.12"));
     }
 }

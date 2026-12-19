@@ -51,6 +51,7 @@ export interface HotwaveEnv {
   homeExists: boolean;
   npmPath: string | null;
   nodeVersion: string | null;
+  nodeSupported: boolean;
   runtimeOnline: boolean;
   home: string;
   version: string | null;
@@ -76,6 +77,7 @@ export async function checkHotwave(): Promise<HotwaveEnv> {
     homeExists: false,
     npmPath: null,
     nodeVersion: null,
+    nodeSupported: true,
     runtimeOnline: false,
     home: '浏览器预览（经 Vite 代理）',
     version: null,

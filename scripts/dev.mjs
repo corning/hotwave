@@ -25,6 +25,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MIN_MAJOR = 22;
+const MIN_MINOR = 12;
 /** 包根（hotwave/）：入口、.env、开发工作区都按它解析，不依赖当前 shell 的 pwd */
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = {
@@ -98,13 +99,17 @@ function seedDevWorkspace(dir) {
   return true;
 }
 
-const majorOf = (bin) => {
+const versionOf = (bin) => {
   try {
-    const v = execFileSync(bin, ['-v'], { encoding: 'utf8' }).trim();
-    return Number(v.replace(/^v/, '').split('.')[0]);
+    return execFileSync(bin, ['-v'], { encoding: 'utf8' }).trim();
   } catch {
-    return -1;
+    return '';
   }
+};
+
+const supported = (v) => {
+  const [, major, minor] = (v.match(/^v(\d+)\.(\d+)/) || []).map(Number);
+  return (major || 0) > MIN_MAJOR || (major === MIN_MAJOR && (minor || 0) >= MIN_MINOR);
 };
 
 const versionValue = (v) => {
@@ -133,15 +138,14 @@ function candidates() {
 }
 
 const current = process.version;
-const currentMajor = Number(current.replace(/^v/, '').split('.')[0]);
 
 // 当前 Node 已达标就直接用，不做多余切换
-let chosen = currentMajor >= MIN_MAJOR ? process.execPath : null;
+let chosen = supported(current) ? process.execPath : null;
 if (!chosen) {
   for (const bin of candidates()) {
     if (!bin || !fs.existsSync(bin)) continue;
     if (bin === process.execPath) continue;
-    if (majorOf(bin) >= MIN_MAJOR) {
+    if (supported(versionOf(bin))) {
       chosen = bin;
       break;
     }
@@ -150,16 +154,16 @@ if (!chosen) {
 
 if (!chosen) {
   console.error(
-    '[dev] 未找到 Node >= ' + MIN_MAJOR + '。\n' +
+    '[dev] 未找到 Node >= ' + MIN_MAJOR + '.' + MIN_MINOR + '。\n' +
       '  请安装 nvm（https://github.com/nvm-sh/nvm）后执行：nvm install 22 && nvm use 22\n' +
-      '  或设置 NODE_BIN=/path/to/node（>= 22）后重试。',
+      '  或设置 NODE_BIN=/path/to/node（>= 22.12）后重试。',
   );
   process.exit(1);
 }
 
-if (chosen !== process.execPath && currentMajor < MIN_MAJOR) {
+if (chosen !== process.execPath && !supported(current)) {
   const v = execFileSync(chosen, ['-v'], { encoding: 'utf8' }).trim();
-  console.log('[dev] 当前 Node ' + current + ' 不满足 >= ' + MIN_MAJOR + '，已自动切换到 ' + v);
+  console.log('[dev] 当前 Node ' + current + ' 不满足 >= ' + MIN_MAJOR + '.' + MIN_MINOR + '，已自动切换到 ' + v);
 }
 
 // 透传给运行时：剩余位置参数 + 命令行开关（如 --take-over）

@@ -7,12 +7,14 @@
  *
  * 端口固定：只监听 AGENT_RUNTIME_PORT（默认 8791），HTTP 与 WebSocket 共用；
  */
-// Node 版本守卫：项目依赖 ESM 与原生模块预编译，要求 Node >= 22。
+// Node 版本守卫：项目依赖 ESM 与原生模块预编译，要求 Node >= 22.12
+// （22.12 起默认支持 require(ESM)；CLI 入口在动态加载本文件前也有同样的守卫）。
 // 常见坑：DevEco Studio / 系统自带的 node 18 会遮蔽 nvm，导致 ERR_REQUIRE_ESM。
-const NODE_MAJOR = Number(process.version.replace(/^v/, '').split('.')[0]);
-if (Number.isFinite(NODE_MAJOR) && NODE_MAJOR < 22) {
+const [NODE_MAJOR, NODE_MINOR] = process.version.replace(/^v/, '').split('.').map(Number);
+const nodeVersionOk = NODE_MAJOR > 22 || (NODE_MAJOR === 22 && NODE_MINOR >= 12);
+if (Number.isFinite(NODE_MAJOR) && !nodeVersionOk) {
   console.error(
-    '[runtime] Node 版本过低：当前 ' + process.version + '，需要 >= 22。\n' +
+    '[runtime] Node 版本过低：当前 ' + process.version + '，需要 >= 22.12。\n' +
       '  常见原因：shell 命中了旧版 Node（如 DevEco Studio 自带、系统 /usr/local/bin）。\n' +
       '  处理：nvm use 22+，或把 nvm 的 bin 目录前置到 PATH 后重试。',
   );

@@ -123,7 +123,16 @@
                     <span v-else-if="store.runtimeEnv?.installed && store.runtimeEnv?.version" class="tag success" style="margin-left: 6px">已是最新</span>
                   </div>
                   <div class="k">Node.js</div>
-                  <div class="v mono">{{ store.runtimeEnv?.nodeVersion || '未找到' }}</div>
+                  <div class="v mono">
+                    {{ store.runtimeEnv?.nodeVersion || '未找到' }}
+                    <span
+                      v-if="store.runtimeEnv && store.runtimeEnv.nodeSupported === false"
+                      class="tag warn"
+                      style="margin-left: 6px"
+                    >
+                      需要 Node.js 22.12+
+                    </span>
+                  </div>
                   <div class="k">npm</div>
                   <div class="v mono">{{ store.runtimeEnv?.npmPath || '未找到' }}</div>
                   <div class="k">OCR（实盘验证码）</div>
@@ -206,11 +215,19 @@
                   正在运行的运行时 v{{ store.health.version }} 与已安装 CLI v{{ store.runtimeEnv.version }} 不一致，
                   点击「重启运行时」或重新打开桌面端即可加载新版本。
                 </div>
+                <div
+                  v-if="store.runtimeEnv && store.runtimeEnv.nodeSupported === false"
+                  class="muted"
+                  style="font-size: 12px; margin-top: 8px"
+                >
+                  当前 Node.js {{ store.runtimeEnv.nodeVersion || '' }} 低于 HotWave 要求的 22.12；
+                  请安装 Node.js 22 LTS（或使用 nvm use 22）后重新打开桌面端，否则本地运行时无法启动。
+                </div>
                 <div v-if="store.runtimeInstall.message" class="muted" style="font-size: 12px; margin-top: 8px">
                   {{ store.runtimeInstall.message }}
                 </div>
                 <div class="muted" style="font-size: 12px; margin-top: 6px">
-                  未检测到 HotWave 时自动安装；已安装但不是最新版本时自动更新（<code>npm install -g hotwave@latest --registry=https://registry.npmmirror.com</code>，使用国内 npm 镜像，需要 Node.js 22+ 与网络）。Windows 安装器在安装阶段会直接安装/更新到最新版。
+                  未检测到 HotWave 时自动安装；已安装但不是最新版本时自动更新（<code>npm install -g hotwave@latest --registry=https://registry.npmmirror.com</code>，使用国内 npm 镜像，需要 Node.js 22.12+ 与网络）。Windows 安装器在安装阶段会直接安装/更新到最新版。
                   未配置远程服务器地址（运行时地址为本机回环）且本地运行时未启动时，桌面端启动会自动执行 <code>hotwave start</code> 并连接。
                 </div>
               </div>
