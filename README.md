@@ -54,7 +54,7 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 | 平台 | 安装包 | 大小 | 说明 |
 |------|--------|------|------|
 | macOS (x64) | [HotWave-0.2.5-macos-x64.dmg](https://github.com/corning/hotwave/releases/download/v0.2.6/HotWave-0.2.5-macos-x64.dmg) | 3.8 MB | Tauri 2 + Vue 3；未签名 / 未公证，首次打开请见下方 [macOS 首次打开说明](#macos-首次打开未签名--未公证) |
-| Windows (x64) | [HotWave-0.2.5-windows-x64-setup.exe](https://github.com/corning/hotwave/releases/download/v0.2.6/HotWave-0.2.5-windows-x64-setup.exe) | 2.3 MB | NSIS 安装包；未签名，SmartScreen 可能提示「更多信息 → 仍要运行」；需要 WebView2 运行时（Windows 11 / 新版 Windows 10 自带） |
+| Windows (x64) | [HotWave-0.2.5-windows-x64-setup.exe](https://github.com/corning/hotwave/releases/download/v0.2.6/HotWave-0.2.5-windows-x64-setup.exe) | 2.3 MB | NSIS 安装包；未签名，SmartScreen 可能提示，首次安装请见下方 [Windows 首次安装说明](#windows-首次安装未签名)；需要 WebView2 运行时（Windows 11 / 新版 Windows 10 自带） |
 
 校验：[SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.6/SHA256SUMS-desktop.txt)。
 
@@ -74,6 +74,24 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 3. 或者打开「系统设置 → 隐私与安全性 → 安全性」，找到 HotWave 的拦截记录，点击「仍要打开」并确认。
 
 > 在 macOS 15 及更新版本上，右键 →「打开」可能仍会弹出该提示，请使用上面的终端命令或「仍要打开」。该命令只会移除本次下载给 `HotWave.app` 添加的隔离属性（quarantine），不会关闭其他应用的 Gatekeeper 保护；请确认来源可信后再执行。重新下载新版本后可能需要对新的 `.app` 再执行一次。
+
+### Windows 首次安装（未签名）
+
+Windows 安装包未签名，浏览器下载后可能弹出「Windows 已保护你的电脑」（Microsoft Defender SmartScreen）。这是 Windows 对未签名、暂无声誉的应用的常规拦截，不代表安装包损坏。请先确认安装包来自本仓库 GitHub Releases，并核对 [SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.6/SHA256SUMS-desktop.txt)，然后按以下方式放行：
+
+1. 在 SmartScreen 弹窗中点击「更多信息」，再点击「仍要运行」。
+2. 也可以先解除“来自网络”标记再运行：
+   - 右键安装包 → 属性 → 勾选「解除锁定」→ 确定，然后双击安装；
+   - 或在 PowerShell 中执行：
+
+     ```powershell
+     Unblock-File .\HotWave-0.2.5-windows-x64-setup.exe
+     ```
+
+     然后双击安装。
+3. 如果解除锁定后仍出现 SmartScreen 提示，仍按第 1 步点击「更多信息 → 仍要运行」。
+
+> 上述操作只会放行当前这个安装包，不会关闭系统 SmartScreen；请务必确认安装包来源和 SHA256 校验值。重新下载新版本后可能需要再次放行。安装包需要 WebView2 运行时（Windows 11 / 新版 Windows 10 通常已自带）。
 
 > **运行时自动安装与更新**：桌面端安装时会检查本机 HotWave 核心运行时（`hotwave` 命令或 `~/.hotwave` 数据目录），并比较 CLI 版本与 npm 上的最新版本。
 > Windows 安装器在安装阶段执行 `npm install -g hotwave@latest --registry=https://registry.npmmirror.com`（未安装则安装、已安装但不是最新则更新）；macOS DMG 为拖拽安装、无法执行脚本，桌面端每个版本首次启动时做同样的版本检查与安装/更新。

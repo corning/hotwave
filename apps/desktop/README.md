@@ -126,7 +126,7 @@ apps/desktop/
   ```
 
   或打开「系统设置 → 隐私与安全性 → 安全性」，找到 HotWave 的拦截记录点击「仍要打开」并确认。命令只移除本次下载的隔离属性，不关闭其他应用的 Gatekeeper；请确认安装包来自本仓库 Release。
-- Windows：未签名，SmartScreen 可能提示「更多信息 → 仍要运行」；NSIS 安装包需要 WebView2 运行时（Windows 11 与新版 Windows 10 通常已自带）。
+- Windows：未签名，浏览器下载后可能触发 Microsoft Defender SmartScreen「Windows 已保护你的电脑」提示。请先确认安装包来自本仓库 Release 并核对 `SHA256SUMS-desktop.txt`，然后在弹窗中点击「更多信息 → 仍要运行」；也可以先右键安装包 → 属性 → 勾选「解除锁定」，或执行 `Unblock-File .\HotWave-0.2.5-windows-x64-setup.exe` 后再运行。若仍提示，继续使用「更多信息 → 仍要运行」放行。上述操作不会关闭系统 SmartScreen，重新下载新版本后可能需要再次放行；NSIS 安装包需要 WebView2 运行时（Windows 11 与新版 Windows 10 通常已自带）。
 - Windows 包从 macOS 交叉编译：需要 `cargo-xwin`、`rustup target add x86_64-pc-windows-msvc`、`llvm-rc`（可设 `RC=...`）和 `makensis`，然后执行 `npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis`。
 
 ## 许可
