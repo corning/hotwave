@@ -49,7 +49,13 @@
             </div>
 
             <div class="card">
-              <div class="card-title">自选股 <span class="muted">· {{ watchlist.length }}</span></div>
+              <div class="card-title">
+                自选股 <span class="muted">· {{ watchlist.length }}</span>
+                <span class="muted" style="font-size: 12px; font-weight: 400; margin-left: 8px">
+                  {{ isTradingTime() ? '交易时段 · 每 2 秒自动刷新' : '非交易时段' }}
+                  <template v-if="lastUpdated"> · {{ lastUpdated }}</template>
+                </span>
+              </div>
               <div v-if="loading" class="empty">
                 <div class="spinner"></div>
               </div>
@@ -176,7 +182,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import AppIcon from '../components/AppIcon.vue';
 import { api, callRaw } from '../lib/api';
 import {
@@ -190,6 +196,7 @@ import {
   pctClass,
 } from '../lib/format';
 import { store, toast } from '../lib/store';
+import { beijingMinutes, isAshareTradingDay } from '../../../../src/common/market-time';
 
 const watchlist = ref<any[]>([]);
 const quotes = ref<Record<string, any>>({});
@@ -202,26 +209,107 @@ const quote = ref<any | null>(null);
 const kline = ref<any[]>([]);
 const loadingDetail = ref(false);
 const detailError = ref('');
+const lastUpdated = ref('');
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let pollingInFlight = false;
+
+const POLL_INTERVAL_MS = 2000;
+const KLINE_LIMIT = 60;
+
+function isValidSymbol(symbol: any): boolean {
+  const s = String(symbol ?? '').trim();
+  return (
+    /^(sh|sz|bj)\d{6}$/i.test(s) ||
+    /^\d{6}$/.test(s) ||
+    /^\d{6}\.(sh|sz|bj)$/i.test(s) ||
+    /^idx\d{6}$/i.test(s)
+  );
+}
+
+/** 把 600519 / sh600519 / 600519.SH 规范成可直接保存的代码；名称返回 null。 */
+function normalizeCodeInput(input: string): string | null {
+  const raw = String(input ?? '').trim();
+  if (/^(sh|sz|bj)\d{6}$/i.test(raw)) return raw.toLowerCase();
+  if (/^\d{6}\.(sh|sz|bj)$/i.test(raw)) {
+    const [code, market] = raw.split('.');
+    return `${market.toLowerCase()}${code}`;
+  }
+  if (/^\d{6}$/.test(raw)) return raw;
+  if (/^idx\d{6}$/i.test(raw)) return raw.toLowerCase();
+  return null;
+}
+
+/** 与 APP 股票详情一致：A 股交易时段（北京时间）每 2 秒刷新。 */
+function isTradingTime(): boolean {
+  if (!isAshareTradingDay()) return false;
+  const m = beijingMinutes();
+  return (m >= 9 * 60 + 30 && m < 11 * 60 + 30) || (m >= 13 * 60 && m < 15 * 60);
+}
+
+function touchUpdated(): void {
+  lastUpdated.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+}
 
 function quoteOf(item: any): any {
   return (
     quotes.value[item.symbol] ||
-    quotes.value[item.symbol?.replace(/^(sh|sz|bj)/, '')] ||
+    quotes.value[item.symbol?.replace(/^(sh|sz|bj)/i, '')] ||
     Object.values(quotes.value).find((q: any) => q.code === item.symbol || q.symbol === item.symbol) ||
     null
   );
 }
 
+/** 兼容旧版本错误写入的中文名称自选（例如 symbol=万马股份）：唯一匹配时自动修正。 */
+async function repairInvalidWatchlist(list: any[]): Promise<boolean> {
+  let changed = false;
+  for (const item of list) {
+    if (isValidSymbol(item.symbol)) continue;
+    const q = String(item.name || item.symbol || '').trim();
+    if (!q) continue;
+    try {
+      const r = await callRaw('GET', '/api/stock/search', { query: { q } });
+      const matches = asArray(r && r.ok === true ? r.payload : r);
+      if (matches.length !== 1) continue;
+      const m = matches[0];
+      if (!isValidSymbol(m.symbol)) continue;
+      // 先添加正确的代码，再删除旧的错误条目，避免中途失败导致自选丢失
+      await api('POST', '/api/watchlist', {
+        body: {
+          symbol: m.symbol,
+          name: m.name || item.name || '',
+          market: m.market || '',
+          type: item.type || 'stock',
+          note: item.note || '',
+        },
+      });
+      await api('DELETE', `/api/watchlist/${encodeURIComponent(item.symbol)}`);
+      changed = true;
+      toast(`已修正自选股代码：${item.symbol} → ${m.symbol} ${m.name || ''}`, 'info', 4000);
+    } catch {
+      /* 修复失败时保留原条目，用户可手动移除 */
+    }
+  }
+  return changed;
+}
+
 async function loadWatchlist() {
   loading.value = true;
   try {
-    const list = asArray(await api('GET', '/api/watchlist'));
+    let list = asArray(await api('GET', '/api/watchlist'));
+    if (await repairInvalidWatchlist(list)) {
+      list = asArray(await api('GET', '/api/watchlist'));
+    }
     watchlist.value = list;
     await loadQuotes(list);
     if (selected.value && !list.some((x) => x.symbol === selected.value!.symbol)) {
       selected.value = null;
       quote.value = null;
       kline.value = [];
+    }
+    // 默认选中第一只自选，打开行情页即可看到行情与 K 线
+    if (!selected.value && list.length) {
+      const first = list.find((x) => isValidSymbol(x.symbol)) || list[0];
+      await selectStock(first.symbol);
     }
   } catch (e) {
     toast(errorText(e), 'error');
@@ -230,12 +318,13 @@ async function loadWatchlist() {
   }
 }
 
-async function loadQuotes(list: any[]) {
-  if (!list.length) {
+async function loadQuotes(list: any[]): Promise<boolean> {
+  const valid = list.filter((x) => isValidSymbol(x.symbol));
+  if (!valid.length) {
     quotes.value = {};
-    return;
+    return false;
   }
-  const symbols = list.map((x) => x.symbol).filter(Boolean).join(',');
+  const symbols = valid.map((x) => x.symbol).filter(Boolean).join(',');
   try {
     const r = await callRaw('GET', '/api/stock/quote-batch', { query: { symbols } });
     const payload = r && r.ok === true ? r.payload : r;
@@ -251,8 +340,11 @@ async function loadQuotes(list: any[]) {
       }
     }
     quotes.value = map;
+    touchUpdated();
+    return true;
   } catch {
     /* 行情批量失败不阻塞页面 */
+    return false;
   }
 }
 
@@ -278,12 +370,38 @@ async function doSearch() {
 }
 
 async function addDirect() {
-  const symbol = keyword.value.trim();
-  if (!symbol) return;
-  await addWatch({ symbol, name: '', market: '' });
+  const raw = keyword.value.trim();
+  if (!raw) return;
+  const code = normalizeCodeInput(raw);
+  if (code) {
+    await addWatch({ symbol: code, name: '', market: '' });
+    return;
+  }
+  // 输入的是名称：先搜索；唯一匹配直接添加，多条则让用户从结果中选择
+  searching.value = true;
+  try {
+    const r = await callRaw('GET', '/api/stock/search', { query: { q: raw } });
+    const list = asArray(r && r.ok === true ? r.payload : r);
+    searchResults.value = list;
+    if (list.length === 1) {
+      await addWatch(list[0]);
+    } else if (list.length > 1) {
+      toast('找到多只匹配股票，请在搜索结果中选择', 'info');
+    } else {
+      toast('未找到匹配股票，请输入 6 位股票代码或完整名称', 'error');
+    }
+  } catch (e) {
+    toast(errorText(e), 'error');
+  } finally {
+    searching.value = false;
+  }
 }
 
 async function addWatch(r: any) {
+  if (!isValidSymbol(r.symbol)) {
+    toast('股票代码格式无效，请输入 6 位代码或从搜索结果添加', 'error');
+    return;
+  }
   try {
     await api('POST', '/api/watchlist', {
       body: {
@@ -311,25 +429,40 @@ async function removeWatch(item: any) {
       selected.value = null;
       quote.value = null;
       kline.value = [];
+      const next = watchlist.value.find((x) => isValidSymbol(x.symbol));
+      if (next) await selectStock(next.symbol);
     }
   } catch (e) {
     toast(errorText(e), 'error');
   }
 }
 
+async function fetchSelected(symbol: string) {
+  const [q, k] = await Promise.all([
+    api('GET', '/api/stock/quote', { query: { symbol } }),
+    api('GET', '/api/stock/kline', { query: { symbol, limit: KLINE_LIMIT, period: 'day' } }),
+  ]);
+  return { quote: q, kline: asArray(k) };
+}
+
 async function selectStock(symbol: string) {
   const item = watchlist.value.find((x) => x.symbol === symbol) || { symbol };
   selected.value = item;
-  loadingDetail.value = true;
   detailError.value = '';
+  if (!isValidSymbol(symbol)) {
+    loadingDetail.value = false;
+    quote.value = null;
+    kline.value = [];
+    detailError.value = '股票代码无效，请移除该自选后重新搜索或输入 6 位代码添加。';
+    return;
+  }
+  loadingDetail.value = true;
   try {
-    const [q, k] = await Promise.all([
-      api('GET', '/api/stock/quote', { query: { symbol } }),
-      callRaw('GET', '/api/stock/kline', { query: { symbol, limit: 60, period: 'day' } }),
-    ]);
-    quote.value = q;
-    const kp = k && k.ok === true ? k.payload : k;
-    kline.value = asArray(kp);
+    const data = await fetchSelected(symbol);
+    if (selected.value?.symbol !== symbol) return;
+    quote.value = data.quote;
+    kline.value = data.kline;
+    touchUpdated();
   } catch (e) {
     detailError.value = errorText(e);
     quote.value = null;
@@ -337,6 +470,42 @@ async function selectStock(symbol: string) {
   } finally {
     loadingDetail.value = false;
   }
+}
+
+async function refreshSelected() {
+  if (!selected.value || !isValidSymbol(selected.value.symbol)) return;
+  const symbol = selected.value.symbol;
+  try {
+    const data = await fetchSelected(symbol);
+    if (selected.value?.symbol !== symbol) return;
+    quote.value = data.quote;
+    kline.value = data.kline;
+    touchUpdated();
+  } catch {
+    /* 轮询失败静默处理，不打断当前展示 */
+  }
+}
+
+async function pollMarket() {
+  if (pollingInFlight || !store.online) return;
+  if (document.visibilityState === 'hidden') return;
+  if (!isTradingTime()) return;
+  pollingInFlight = true;
+  try {
+    await Promise.all([
+      watchlist.value.length ? loadQuotes(watchlist.value) : Promise.resolve(),
+      refreshSelected(),
+    ]);
+  } finally {
+    pollingInFlight = false;
+  }
+}
+
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(() => {
+    void pollMarket();
+  }, POLL_INTERVAL_MS);
 }
 
 const ma5 = computed(() => {
@@ -409,7 +578,13 @@ const chart = computed(() => {
 
 onMounted(() => {
   void loadWatchlist();
+  startPolling();
   if (!store.online) toast('运行时未连接，行情可能无法加载', 'info');
+});
+
+onBeforeUnmount(() => {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
 });
 </script>
 

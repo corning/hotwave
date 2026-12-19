@@ -282,13 +282,13 @@ export async function getStockKline(symbol: string, period: string = 'day', limi
     const json = await fetchJson<any>(url);
     const monthRows = parseKlineRows(json?.data?.[normalized]?.qfqmonth || []) as KlineRow[];
     const aggregated = aggregateMonth(monthRows, safePeriod === 'quarter' ? 'quarter' : 'year');
-    return setCache(key, aggregated, tradingTtl(60_000, 5_000));
+    return setCache(key, aggregated, tradingTtl(60_000, 2_000));
   }
 
   // 日/周/月K 用 fqkline
   const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${sym},${safePeriod},,,${limit},qfq`;
   const json = await fetchJson<any>(url);
-  return setCache(key, parseKlineRows(json?.data?.[normalized]?.[FQ_PERIOD_KEY[safePeriod]] || []), tradingTtl(60_000, 5_000));
+  return setCache(key, parseKlineRows(json?.data?.[normalized]?.[FQ_PERIOD_KEY[safePeriod]] || []), tradingTtl(60_000, 2_000));
 }
 
 export async function getStockTimeline(symbol: string, range: string = '1d') {
@@ -542,4 +542,3 @@ export async function getHotStocks(_userId: number, type: string = 'a', source?:
   }
   return get10jqkaHotStocks();
 }
-

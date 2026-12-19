@@ -59,7 +59,8 @@ export function createDirectProvider(): MarketDataProvider {
             const symbol = String(body.symbol ?? '').trim();
             if (!symbol) return { ok: false, error: 'symbol required' };
             const days = Number(body.days) > 0 ? Number(body.days) : 60;
-            return { ok: true, data: await getStockKline(symbol, 'day', days) };
+            const period = String(body.period ?? 'day');
+            return { ok: true, data: await getStockKline(symbol, period, days) };
           }
           case 'timeline': {
             const symbol = String(body.symbol ?? '').trim();

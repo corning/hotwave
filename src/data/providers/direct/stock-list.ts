@@ -33,7 +33,11 @@ export interface StockEntry {
 const AGENT =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1';
 
-const PAGE_SIZE = 200; // 单页 200，全市场约 29 页（减请求数，降低触发限流概率）
+// 东方财富 clist 接口实际单页上限是 100（即使传 pz=200 也只返回 100 条）。
+// 之前按“返回条数 < PAGE_SIZE 即结束”判断，导致只拿到第一页、股票搜索几乎全部为空。
+const PAGE_SIZE = 100;
+// 全市场 A 股 + ETF 正常有数千条；明显小于此值说明是旧的分页 bug 留下的残缺缓存。
+const MIN_STOCK_COUNT = 1000;
 
 // 全市场分组：{ fs, type }。业务参数不暴露第三方来源，分组为内部实现细节。
 const CLIST_GROUPS: Array<{ fs: string; type: number }> = [
@@ -103,10 +107,14 @@ async function fetchClistPage(fs: string, page: number): Promise<{ total: number
 async function fetchGroup(group: { fs: string; type: number }): Promise<StockEntry[]> {
   const out: StockEntry[] = [];
   const seen = new Set<string>();
+  let total = 0;
+  let fetched = 0;
   let page = 1;
   for (; ;) {
-    const { diff } = await fetchClistPage(group.fs, page);
+    const { total: pageTotal, diff } = await fetchClistPage(group.fs, page);
+    if (page === 1) total = pageTotal;
     if (!diff.length) break;
+    fetched += diff.length;
     for (const item of diff) {
       const symbol = String(item.f12 || '').trim();
       if (!symbol || seen.has(symbol)) continue;
@@ -118,7 +126,9 @@ async function fetchGroup(group: { fs: string; type: number }): Promise<StockEnt
         type: group.type,
       });
     }
-    if (diff.length < PAGE_SIZE) break;
+    // 以接口返回的 total 为准判断是否取完；不能按 diff.length < PAGE_SIZE 判断，
+    // 因为接口会把请求的 pz=200 截断成 100，导致只取第一页。
+    if (total > 0 ? fetched >= total : diff.length < PAGE_SIZE) break;
     page += 1;
     if (page > 200) break; // 安全上限
     await sleep(80); // 页间节流，避免触发东财限流
@@ -143,6 +153,9 @@ async function fetchAll(): Promise<StockEntry[]> {
     }
   }
   if (!merged.length) throw new Error('全市场列表拉取为空');
+  if (merged.length < MIN_STOCK_COUNT) {
+    throw new Error('全市场列表拉取不完整（仅 ' + merged.length + ' 条）');
+  }
   return merged;
 }
 
@@ -159,7 +172,8 @@ function readDisk(): StockEntry[] | null {
   try {
     if (!fs.existsSync(PERSIST_PATH)) return null;
     const raw = JSON.parse(fs.readFileSync(PERSIST_PATH, 'utf-8')) as StockEntry[];
-    return Array.isArray(raw) && raw.length ? raw : null;
+    // 丢弃旧版分页 bug 留下的残缺缓存（例如只有 300 条），启动后会重新拉全量
+    return Array.isArray(raw) && raw.length >= MIN_STOCK_COUNT ? raw : null;
   } catch {
     return null;
   }
