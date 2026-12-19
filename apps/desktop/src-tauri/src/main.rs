@@ -624,14 +624,60 @@ fn tail_text(s: &str, max_chars: usize) -> String {
     }
 }
 
+/// 按 cmd.exe 规则给单个参数加引号：含空白或 cmd 元字符时用双引号包裹，
+/// 内部双引号写成两个双引号（cmd 不识别反斜杠转义）。
+#[cfg(any(target_os = "windows", test))]
+fn cmd_quote_arg(arg: &str) -> String {
+    if arg.is_empty() {
+        return "\"\"".to_string();
+    }
+    let needs_quotes = arg.chars().any(|c| {
+        c.is_whitespace()
+            || matches!(c, '"' | '&' | '|' | '<' | '>' | '^' | '(' | ')' | '%' | '!')
+    });
+    if !needs_quotes {
+        return arg.to_string();
+    }
+    format!("\"{}\"", arg.replace('"', "\"\""))
+}
+
+/// 构造传给 `cmd /S /C` 的原始命令串（含最外层引号），例如：
+///   cmd /D /S /C ""C:\Program Files\nodejs\hotwave.cmd" start"
+/// /S 会剥掉最外层引号，剩下的引号仍包住带空格的工具路径。
+/// 必须用 `raw_arg` 传入，避免 Rust 把内部引号转义成 `\"`——cmd.exe 不识别这种转义，
+/// 否则会报“不是内部或外部命令”，日志里看起来就是命令多了一层引号。
+#[cfg(any(target_os = "windows", test))]
+fn windows_batch_command_line(tool: &Path, args: &[&str]) -> String {
+    let mut line = cmd_quote_arg(&tool.display().to_string());
+    for arg in args {
+        line.push(' ');
+        line.push_str(&cmd_quote_arg(arg));
+    }
+    format!("\"{}\"", line)
+}
+
 /// 构造执行外部工具（npm / hotwave 等）的命令，自动把工具与 node 所在目录放进 PATH，兼容 Windows 的 .cmd。
 fn tool_command(tool: &Path, args: &[&str]) -> Command {
     #[cfg(target_os = "windows")]
     let mut cmd = {
-        let mut c = Command::new("cmd");
-        c.arg("/C")
-            .arg(format!("\"{}\" {}", tool.display(), args.join(" ")));
-        c
+        use std::os::windows::process::CommandExt;
+        let ext = tool
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if ext == "cmd" || ext == "bat" {
+            // .cmd/.bat 不能直接被 CreateProcess 执行，必须交给 cmd.exe；
+            // 直接用 raw_arg 传原始命令行，绕开 Rust 的 MSVC 规则引号转义。
+            let mut c = Command::new("cmd.exe");
+            c.arg("/D").arg("/S").arg("/C");
+            c.raw_arg(windows_batch_command_line(tool, args));
+            c
+        } else {
+            let mut c = Command::new(tool);
+            c.args(args);
+            c
+        }
     };
     #[cfg(not(target_os = "windows"))]
     let mut cmd = {
@@ -1474,6 +1520,49 @@ mod tests {
         let url = build_url("http://127.0.0.1:8791/", "api/stock/kline", Some(&q)).unwrap();
         assert!(url.as_str().starts_with("http://127.0.0.1:8791/api/stock/kline?"));
         assert!(url.as_str().contains("limit=50"));
+    }
+
+    #[test]
+    fn windows_batch_command_line_quotes_tool_path_only_once() {
+        // 带空格路径：最外层给 cmd /S 剥，内层包住工具路径；不能在引号前加反斜杠
+        let line = windows_batch_command_line(
+            Path::new(r"C:\Program Files\nodejs\hotwave.cmd"),
+            &["start"],
+        );
+        assert_eq!(line, "\"\"C:\\Program Files\\nodejs\\hotwave.cmd\" start\"");
+        assert!(!line.contains("\\\""));
+        // 无空格路径：整个命令包一层外层引号即可
+        let line = windows_batch_command_line(
+            Path::new(r"C:\Users\me\AppData\Roaming\npm\hotwave.cmd"),
+            &["--version"],
+        );
+        assert_eq!(
+            line,
+            "\"C:\\Users\\me\\AppData\\Roaming\\npm\\hotwave.cmd --version\""
+        );
+    }
+
+    #[test]
+    fn cmd_quote_arg_handles_spaces_and_meta_chars() {
+        assert_eq!(cmd_quote_arg("start"), "start");
+        assert_eq!(cmd_quote_arg("C:\\Program Files\\nodejs"), "\"C:\\Program Files\\nodejs\"");
+        assert_eq!(cmd_quote_arg("a&b"), "\"a&b\"");
+        assert_eq!(cmd_quote_arg(""), "\"\"");
+        // 内部双引号用 "" 表示，不能变成反斜杠转义
+        assert_eq!(cmd_quote_arg("say \"hi\""), "\"say \"\"hi\"\"\"");
+        let line = windows_batch_command_line(
+            Path::new(r"C:\Program Files\nodejs\npm.cmd"),
+            &[
+                "install",
+                "-g",
+                "hotwave@latest",
+                "--registry=https://registry.npmmirror.com",
+            ],
+        );
+        assert_eq!(
+            line,
+            "\"\"C:\\Program Files\\nodejs\\npm.cmd\" install -g hotwave@latest --registry=https://registry.npmmirror.com\""
+        );
     }
 
     #[test]
