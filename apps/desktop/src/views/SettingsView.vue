@@ -111,6 +111,11 @@
                   </div>
                   <div class="k">当前版本</div>
                   <div class="v mono">{{ store.runtimeEnv?.version ? 'v' + store.runtimeEnv.version : '未知' }}</div>
+                  <div class="k">运行中版本</div>
+                  <div class="v mono">
+                    {{ store.health?.version ? 'v' + store.health.version : '未运行' }}
+                    <span v-if="runtimeVersionMismatch" class="tag warn" style="margin-left: 6px">与 CLI 不一致</span>
+                  </div>
                   <div class="k">最新版本</div>
                   <div class="v mono">
                     {{ store.runtimeEnv?.latestVersion ? 'v' + store.runtimeEnv.latestVersion : '未知' }}
@@ -196,6 +201,10 @@
                           : '安装 HotWave'
                     }}
                   </button>
+                </div>
+                <div v-if="runtimeVersionMismatch" class="muted" style="font-size: 12px; margin-top: 8px">
+                  正在运行的运行时 v{{ store.health.version }} 与已安装 CLI v{{ store.runtimeEnv.version }} 不一致，
+                  点击「重启运行时」或重新打开桌面端即可加载新版本。
                 </div>
                 <div v-if="store.runtimeInstall.message" class="muted" style="font-size: 12px; margin-top: 8px">
                   {{ store.runtimeInstall.message }}
@@ -429,14 +438,17 @@ import {
   checkRuntimeInstall,
   installRuntime,
   refreshRuntime,
+  localRuntimeVersionMismatch,
   restartRuntime,
   scheduleRuntimeRestart,
   setTheme,
   store,
+  syncRuntimeVersionIfNeeded,
   toast,
 } from '../lib/store';
 
 const section = ref<string>('desktop');
+const runtimeVersionMismatch = computed(() => localRuntimeVersionMismatch());
 const ocrStatus = ref<any | null>(null);
 const ocrRefreshing = ref(false);
 let ocrPollTimer: ReturnType<typeof setInterval> | null = null;
@@ -691,6 +703,8 @@ async function testConnection() {
 
 async function refreshEnv() {
   await checkRuntimeInstall();
+  await refreshRuntime();
+  await syncRuntimeVersionIfNeeded();
 }
 
 async function doInstall() {

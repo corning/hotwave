@@ -175,6 +175,7 @@ export async function installRuntime(): Promise<boolean> {
   if (store.runtimeInstall.state === 'installing') return false;
   const isUpdate = !!store.runtimeEnv?.updateAvailable;
   const action = isUpdate ? '更新' : '安装';
+  const wasOnline = store.online;
   store.runtimeInstall = {
     state: 'installing',
     message: isUpdate
@@ -204,6 +205,11 @@ export async function installRuntime(): Promise<boolean> {
       };
       toast(r.message || `${action}完成`, 'success', 5000);
       await refreshRuntime();
+      // CLI 更新后旧运行时进程仍在内存里跑旧代码（例如 OCR 从 Python 改为 ddddocr-node），
+      // 自动重启本地运行时，避免后续请求命中旧版本代码或已删除的脚本文件。
+      if (wasOnline && isLocalRuntime()) {
+        await syncRuntimeVersionIfNeeded();
+      }
       return true;
     }
     store.runtimeInstall = {
@@ -272,6 +278,39 @@ export function isLocalRuntime(): boolean {
   } catch {
     return true;
   }
+}
+
+/** 已安装 CLI 版本与正在运行的本地运行时版本是否不一致（升级后旧进程未重启）。 */
+export function localRuntimeVersionMismatch(): boolean {
+  const installed = String(store.runtimeEnv?.version || '').replace(/^v/i, '').trim();
+  const running = String(store.health?.version || '').replace(/^v/i, '').trim();
+  return Boolean(installed && running && installed !== running);
+}
+
+let runtimeSyncPromise: Promise<boolean> | null = null;
+
+/**
+ * CLI 已更新但本地运行时仍在跑旧代码时，自动重启运行时加载新版本。
+ * 典型场景：桌面端/CLI 升级后，旧的运行时进程仍在运行（例如 OCR 从 Python 改为 ddddocr-node）。
+ */
+export function syncRuntimeVersionIfNeeded(): Promise<boolean> {
+  if (!isTauri || !store.online || !isLocalRuntime() || !localRuntimeVersionMismatch()) {
+    return Promise.resolve(false);
+  }
+  if (runtimeSyncPromise) return runtimeSyncPromise;
+  const running = store.health?.version;
+  const installed = store.runtimeEnv?.version;
+  toast(
+    `检测到运行中的本地运行时为 v${running}，已安装 CLI 为 v${installed}，正在重启以加载新版本…`,
+    'info',
+    6000,
+  );
+  runtimeSyncPromise = restartRuntime()
+    .catch(() => false)
+    .finally(() => {
+      runtimeSyncPromise = null;
+    });
+  return runtimeSyncPromise;
 }
 
 /** 启动本机 HotWave 运行时（未启动时由 Rust 调用 hotwave start，已在运行时不会重复启动）。 */
@@ -368,6 +407,11 @@ export async function initDesktop() {
       if (!env || env.installed) {
         await startRuntime();
       }
+    }
+    // 若 CLI 已升级但本地运行时仍是旧进程（例如 Windows 安装器在安装阶段更新了 CLI），
+    // 自动重启运行时使其加载新代码；否则会继续使用旧版本，甚至引用已被移除的文件。
+    if (localRuntime) {
+      await syncRuntimeVersionIfNeeded();
     }
   }
 }
