@@ -98,6 +98,17 @@ interface StockCacheInfo {
 
 const STOCK_INFO_TTL_MS = 10 * 60 * 1000;
 
+/** 登录态内存缓存时长（与本地 session 文件有效期一致） */
+const SESSION_TTL_MS = 25 * 60 * 1000;
+/** 会话心跳间隔：每 60s 做一次只读资产查询，确认服务端仍认这个登录态 */
+const HEARTBEAT_INTERVAL_MS = 60_000;
+/** 连续心跳失败达到该次数才判定会话失效（避免一次网络抖动就触发带验证码的重新登录） */
+const HEARTBEAT_FAILURE_THRESHOLD = 3;
+/** 自动登录最多尝试次数（有界重试，替代原来的 while(true) 无限重试） */
+const MAX_LOGIN_ATTEMPTS = 3;
+/** 自动登录相邻两次尝试之间的等待（毫秒） */
+const LOGIN_RETRY_DELAY_MS = 3000;
+
 /**
  * RSA加密密码
  */
@@ -142,6 +153,14 @@ export class EastMoneyTrader extends WebTrader {
     private client: Axios;
     private stockCache: StockCacheInfo = {};
     private static instance: EastMoneyTrader | null = null;
+    /** 最近一次确认登录态有效（登录成功 / 心跳成功）的时间 */
+    private lastVerifiedAt = 0;
+    /** 并发登录去重：工具调用、心跳、对账定时器可能同时触发登录 */
+    private loginPromise: Promise<void> | null = null;
+    /** 会话心跳定时器（unref，不阻止进程退出） */
+    private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    private heartbeatInFlight = false;
+    private heartbeatFailures = 0;
 
 
     // HTTP会话
@@ -219,12 +238,12 @@ export class EastMoneyTrader extends WebTrader {
                 // 清理识别结果：移除空格和换行
                 const cleanedCode = code.replace(/\s+/g, '');
 
-                // 验证码长度应该为4位
-                if (cleanedCode.length === 4) {
+                // 验证码必须是 4 位纯数字（字母/长度不符一律换一张新图，不提交登录）
+                if (/^\d{4}$/.test(cleanedCode)) {
                     console.log(`验证码识别成功 (尝试 ${attempt}): ${cleanedCode}`);
                     return cleanedCode;
                 } else {
-                    console.warn(`验证码长度异常: 期望 4, 实际 ${cleanedCode.length}, 内容: ${cleanedCode}`);
+                    console.warn(`验证码格式异常: 期望 4 位数字, 实际 ${cleanedCode.length} 位, 内容: ${cleanedCode}`);
 
                     if (attempt < maxRetries) {
                         console.log(`等待 ${retryDelay}ms 后重试...`);
@@ -275,7 +294,6 @@ export class EastMoneyTrader extends WebTrader {
             if (fs.existsSync(this.sessionFile)) {
                 const data = fs.readFileSync(this.sessionFile, 'utf8');
                 const sessionData = JSON.parse(data);
-                this.validateKey = sessionData.validateKey;
                 const cookies = sessionData.cookies;
                 // 反序列化到新 CookieJar
                 const restoredJar = await CookieJar.deserialize({ cookies });
@@ -283,11 +301,12 @@ export class EastMoneyTrader extends WebTrader {
                 const timestamp = sessionData.timestamp;
                 // 判断 cookies 是否过期（关键！），默认30分钟内有效
                 console.log(`Cookies 更新时间: ${(Math.floor(nowTime - timestamp) / 1000 / 60)}分钟前`);
-                if (nowTime - timestamp > 60 * 25 * 1000) {
+                if (!(nowTime - timestamp <= SESSION_TTL_MS)) {
                     console.log('⚠️  Cookies 已超过25分钟，跳过恢复');
                     return false;
                 } else {
                     // 恢复 cookies
+                    this.validateKey = String(sessionData.validateKey || '') || null;
                     this.session = restoredJar;
                     (this.client.defaults as any).jar = this.session;
                     console.log(`通过会话文件${this.sessionFile}恢复Session`);
@@ -336,49 +355,81 @@ export class EastMoneyTrader extends WebTrader {
 
     /**
      * 自动登录
+     *
+     * - 内存已有确认有效的登录态时直接返回（getInstance 每次操作都会调用这里，不能每次读盘/探测）
+     * - 并发调用共享同一个 loginPromise，避免多个验证码登录互相覆盖 cookie
+     * - 本地 session 文件恢复后要用心跳向服务端确认，失效则重新登录
      */
-    async autoLogin(kwargs?: any): Promise<void> {
-        if (await this._reloadSession()) {
+    async autoLogin(_kwargs?: any): Promise<void> {
+        if (this.validateKey && Date.now() - this.lastVerifiedAt < SESSION_TTL_MS) {
+            this._startHeartbeat();
             return;
         }
+        if (this.loginPromise) return this.loginPromise;
+        this.loginPromise = this._ensureSession().finally(() => {
+            this.loginPromise = null;
+        });
+        return this.loginPromise;
+    }
 
-        // accountConfig 已在构造函数中从环境变量加载
-
-        while (true) {
-
-            const password = encryptData(this.accountConfig.password);
-            const identifyCode = await this._recognizeVerificationCode();
-            const secInfo = ''; // 安全信息，实际可能需要获取
-
-            const formData = new URLSearchParams();
-            formData.append('duration', '1800');
-            formData.append('password', password);
-            formData.append('identifyCode', identifyCode);
-            formData.append('type', 'Z');
-            formData.append('userId', this.accountConfig.user);
-            formData.append('randNumber', this.randomNumber);
-            formData.append('authCode', '');
-            formData.append('secInfo', secInfo);
-
-            try {
-                const response = await this._postData(this.config.authentication, formData);
-                const loginRes = await response.data as LoginResponse;
-
-                if (loginRes.Status !== 0) {
-                    console.log(`auto login error: ${JSON.stringify(loginRes)}`);
-                    await new Promise(resolve => setTimeout(resolve, 3000));
-                    continue;
-                }
-
-                break;
-            } catch (error) {
-                console.error(`登录请求失败: ${JSON.stringify(error)}`);
-                await new Promise(resolve => setTimeout(resolve, 3000));
+    /**
+     * 恢复本地会话或重新登录。
+     * 本地 session 文件的时间戳只是“可能有效”的本地证据，服务端可能提前失效，
+     * 所以恢复后要先发一次心跳确认。
+     */
+    private async _ensureSession(): Promise<void> {
+        if (await this._reloadSession()) {
+            if (await this.heartbeat()) {
+                this.lastVerifiedAt = Date.now();
+                this._startHeartbeat();
+                return;
             }
+            console.warn('[EastMoney] 本地缓存的登录态已失效，重新登录');
+            this.validateKey = null;
         }
 
+        await this._loginWithCaptcha();
         await this._getValidKey();
+        this.lastVerifiedAt = Date.now();
         this._saveSession();
+        this._startHeartbeat();
+    }
+
+    /** 验证码登录（有界重试）：每次都会重新下载验证码，成功则返回，超过上限抛错 */
+    private async _loginWithCaptcha(): Promise<void> {
+        let lastError = '';
+        for (let attempt = 1; attempt <= MAX_LOGIN_ATTEMPTS; attempt++) {
+            try {
+                const password = encryptData(this.accountConfig.password);
+                const identifyCode = await this._recognizeVerificationCode();
+                const secInfo = ''; // 安全信息，实际可能需要获取
+
+                const formData = new URLSearchParams();
+                formData.append('duration', '1800');
+                formData.append('password', password);
+                formData.append('identifyCode', identifyCode);
+                formData.append('type', 'Z');
+                formData.append('userId', this.accountConfig.user);
+                formData.append('randNumber', this.randomNumber);
+                formData.append('authCode', '');
+                formData.append('secInfo', secInfo);
+
+                const response = await this._postData(this.config.authentication, formData);
+                const loginRes = await response.data as LoginResponse;
+                if (loginRes.Status === 0) {
+                    return;
+                }
+                lastError = JSON.stringify(loginRes);
+                console.warn(`[EastMoney] 登录失败（${attempt}/${MAX_LOGIN_ATTEMPTS}）: ${lastError}`);
+            } catch (error) {
+                lastError = (error as Error)?.message || String(error);
+                console.warn(`[EastMoney] 登录异常（${attempt}/${MAX_LOGIN_ATTEMPTS}）: ${lastError}`);
+            }
+            if (attempt < MAX_LOGIN_ATTEMPTS) {
+                await new Promise(resolve => setTimeout(resolve, LOGIN_RETRY_DELAY_MS));
+            }
+        }
+        throw new NotLoginError(`东方财富自动登录失败（已尝试 ${MAX_LOGIN_ATTEMPTS} 次）: ${lastError}`);
     }
 
     /**
@@ -389,14 +440,16 @@ export class EastMoneyTrader extends WebTrader {
             const response = await this.client.get(this.config.authentication_check, {
                 responseType: 'text'  // 关键：必须设置为 'text'
             });
-            const content = await response.data;
-            const key = 'input id="em_validatekey" type="hidden" value="';
-            const begin = content.indexOf(key) + key.length;
-            const end = content.indexOf('" />', begin);
-            this.validateKey = content.substring(begin, end);
+            const content = String(await response.data);
+            const match = content.match(/id=["']em_validatekey["'][^>]*value=["']([^"']+)["']/i)
+                ?? content.match(/value=["']([^"']+)["'][^>]*id=["']em_validatekey["']/i);
+            if (!match?.[1]) {
+                throw new Error('页面中未找到 em_validatekey（登录态可能无效）');
+            }
+            this.validateKey = match[1];
         } catch (error) {
             console.error('获取验证key失败:', error);
-            throw new Error('获取验证key失败');
+            throw new Error('获取验证key失败: ' + ((error as Error)?.message || String(error)));
         }
     }
 
@@ -427,7 +480,7 @@ export class EastMoneyTrader extends WebTrader {
     /**
      * 请求数据
      */
-    private async _requestData(apiName: keyof EastMoneyConfig, params?: any): Promise<any> {
+    private async _requestData(apiName: keyof EastMoneyConfig, params?: any, opts: { quiet?: boolean } = {}): Promise<any> {
         const api = this._getApiUrl(apiName);
         const url = new URL(api);
 
@@ -443,13 +496,16 @@ export class EastMoneyTrader extends WebTrader {
             }
         });
 
-        const result = await response.data as ApiResponse;
-        if (result.Status === 0) {
+        // 会话过期时可能被重定向到登录页，response.data 会是 HTML 字符串而不是 ApiResponse
+        const result: any = response.data;
+        if (result?.Status === 0) {
             return result.Data;
         }
 
-        // TODO: 错误处理
-        console.error('请求失败:', result);
+        if (!opts.quiet) {
+            // 过期会话通常会被重定向到登录页（HTML），只打印一小段，避免刷屏
+            console.error('请求失败:', typeof result === 'string' ? result.slice(0, 200) : result);
+        }
         return null;
     }
 
@@ -775,9 +831,68 @@ export class EastMoneyTrader extends WebTrader {
     }
 
     /**
-     * 心跳检测
+     * 会话心跳（keepalive）：用一条只读资产查询确认服务端是否仍认当前登录态。
+     * @returns true 表示会话仍有效；false 表示会话已失效或请求失败
      */
-    async heartbeat(): Promise<any> {
-        return await Promise.resolve();
+    async heartbeat(): Promise<boolean> {
+        if (!this.validateKey) return false;
+        try {
+            const data = await this._requestData('assets', undefined, { quiet: true });
+            return data != null;
+        } catch (error) {
+            console.warn('[EastMoney] 心跳请求异常:', (error as Error)?.message || String(error));
+            return false;
+        }
+    }
+
+    /** 启动会话心跳（幂等）；定时器 unref，不阻止进程退出 */
+    private _startHeartbeat(): void {
+        if (this.heartbeatTimer) return;
+        this.heartbeatTimer = setInterval(() => {
+            void this._heartbeatTick();
+        }, HEARTBEAT_INTERVAL_MS);
+        this.heartbeatTimer.unref?.();
+        console.log(`[EastMoney] 会话心跳已启动（每 ${HEARTBEAT_INTERVAL_MS / 1000}s 一次）`);
+    }
+
+    /** 停止会话心跳 */
+    private _stopHeartbeat(): void {
+        if (!this.heartbeatTimer) return;
+        clearInterval(this.heartbeatTimer);
+        this.heartbeatTimer = null;
+    }
+
+    /** 单次心跳：成功则续期；连续失败达到阈值才判定会话失效并重新登录 */
+    private async _heartbeatTick(): Promise<void> {
+        if (this.heartbeatInFlight || this.loginPromise) return;
+        this.heartbeatInFlight = true;
+        try {
+            if (await this.heartbeat()) {
+                this.lastVerifiedAt = Date.now();
+                this.heartbeatFailures = 0;
+                return;
+            }
+
+            this.heartbeatFailures += 1;
+            console.warn(`[EastMoney] 会话心跳失败（连续 ${this.heartbeatFailures}/${HEARTBEAT_FAILURE_THRESHOLD} 次）`);
+            if (this.heartbeatFailures < HEARTBEAT_FAILURE_THRESHOLD) return;
+
+            // 清掉内存里的有效期，否则 autoLogin 会被 fast-path 直接放行
+            this.heartbeatFailures = 0;
+            this.lastVerifiedAt = 0;
+            console.warn('[EastMoney] 会话心跳连续失败，尝试重新登录');
+            try {
+                await this.autoLogin();
+            } catch (error) {
+                console.warn('[EastMoney] 心跳触发的重新登录失败:', (error as Error)?.message || String(error));
+            }
+        } finally {
+            this.heartbeatInFlight = false;
+        }
+    }
+
+    /** 结束保持登录态的心跳定时器 */
+    exit(): void {
+        this._stopHeartbeat();
     }
 }

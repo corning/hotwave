@@ -23,7 +23,6 @@ import { EastMoneyTrader } from "../../trader/eastmoney.js";
 import { TradeRouter } from "../../trader/router.js";
 
 // session_change 冷却（bug-263）：同一转换点 N min 内不重复触发 heartbeat，
-// 防 monitor_engine 边界抖动 + hotwave 端双保险。monitor_engine engine.py:586 已有 _last_session
 // 去重，此为第二道防线。5 个 KEY_TRANSITIONS 每个独立计时。
 const SESSION_CHANGE_COOLDOWN_MS = 5 * 60 * 1000; // 5min
 const lastSessionChangeAt = new Map<string, number>();

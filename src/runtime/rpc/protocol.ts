@@ -139,7 +139,7 @@ export type LinkedItem = {
 /** 告警规则 */
 export type AlertRule = {
   metric: "price_change_pct" | "volume_ratio" | "turnover_rate" |
-          "amplitude" | "capital_flow" | "technical_break" | "limit_up_down";
+  "amplitude" | "capital_flow" | "technical_break" | "limit_up_down";
   operator: "gt" | "lt" | "gte" | "lte" | "cross";
   value: number;
   duration?: number;
@@ -167,7 +167,7 @@ export type MonitorStatus = {
   tradingSession: string;
 };
 
-/** 默认监控指数列表（与 Python monitor_engine/config.py 的 MONITOR_INDEX_LIST 对齐） */
+/** 默认监控指数列表 */
 export const DEFAULT_MONITOR_INDICES: MonitorItem[] = [
   { id: "index-sh000001", type: "index", symbol: "sh000001", name: "上证指数", interval: 3 },
   { id: "index-sz399001", type: "index", symbol: "sz399001", name: "深证成指", interval: 3 },

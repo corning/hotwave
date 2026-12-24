@@ -1,5 +1,4 @@
 /**
- * 内置监控引擎（替代原 Python 瘦客户端 hotwave/monitor_client）
  *
  * 数据通路（全部进程内，零端口、零额外进程）：
  *   监控清单 ← MonitorManager.getItems()           （不再 GET /monitor/status）

@@ -133,7 +133,6 @@ export type GatewayServer = {
   /** 供同进程的 HTTP 层复用（单进程架构：runtime 内嵌网关） */
   ctx: HandlerContext;
   monitorManager: MonitorManager;
-  /** 内置监控引擎（替代 Python 瘦客户端；随网关启动/停止） */
   monitorEngine: MonitorEngine;
   notificationRouter: NotificationRouter;
   startedAt: number;
@@ -404,7 +403,7 @@ export async function startGatewayServer(opts: GatewayServerOptions): Promise<Ga
 
       // 每天 09:00-09:10（北京时间）首次 heartbeat 清空 _heartbeat_ session，避免跨天累积（bug-263）。
       if (hour === 9 && minute < 10) {
-        await agent.clearSession("_heartbeat_").catch(() => {});
+        await agent.clearSession("_heartbeat_").catch(() => { });
         console.log("[heartbeat] 盘前清空 _heartbeat_ session（每日重置，bug-263）");
       }
 
@@ -465,13 +464,12 @@ ${strategy}
 
 ${content}${tradeSection}
 
-${
-  inSession && hasStrategy
-    ? '盘中阶段：按上方 STRATEGY.md 策略自主决策买卖（trader_buy/trader_sell, strategy_tag=heartbeat）。不可仅回复"正常"--即使无新增信号也请简要说明各标的状态与决策。'
-    : inSession && !hasStrategy
-      ? '盘中阶段：未配置 STRATEGY.md，只做行情分析，严禁自动下单。'
-      : '请根据当前可知的市场信息，简要说明是否有需要关注的情况。'
-}`;
+${inSession && hasStrategy
+          ? '盘中阶段：按上方 STRATEGY.md 策略自主决策买卖（trader_buy/trader_sell, strategy_tag=heartbeat）。不可仅回复"正常"--即使无新增信号也请简要说明各标的状态与决策。'
+          : inSession && !hasStrategy
+            ? '盘中阶段：未配置 STRATEGY.md，只做行情分析，严禁自动下单。'
+            : '请根据当前可知的市场信息，简要说明是否有需要关注的情况。'
+        }`;
 
       // 最小间隔保护（bug-263）：非 session_change 触发且距上次 LLM < 5min 则跳过。
       // 放在 clearSession + heartbeatMessage 构造之后，确保盘前清空 session 不被 skip。

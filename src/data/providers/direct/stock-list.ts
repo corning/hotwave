@@ -46,7 +46,7 @@ const CLIST_GROUPS: Array<{ fs: string; type: number }> = [
   { fs: 'b:MK0021,b:MK0022,b:MK0023,b:MK0024', type: 2 }, // ETF
 ];
 
-/** 代码→市场后缀（对齐 monitor_engine post_market.py add_suffix） */
+/** 代码→市场后缀 */
 function addSuffix(symbol: string): string {
   if (/^[65]/.test(symbol)) return `${symbol}.SH`;
   if (/^[013]/.test(symbol)) return `${symbol}.SZ`;

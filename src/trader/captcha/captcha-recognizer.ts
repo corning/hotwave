@@ -1,5 +1,5 @@
 import type { CaptchaRecognizerObject, CaptchaRecognitionResult, CaptchaRecognizerOptions } from './types.js';
-import { recognizeCaptcha } from '../../common/utils.js';
+import { CaptchaFormatError, recognizeCaptcha } from '../../common/utils.js';
 
 export class CaptchaRecognizer implements CaptchaRecognizerObject {
     readonly name = 'CaptchaRecognizer';
@@ -52,19 +52,14 @@ export class CaptchaRecognizer implements CaptchaRecognizerObject {
             try {
 
                 const resultData = await recognizeCaptcha(imageBuffer.toString('base64'));
-                const text = resultData.data?.code || '';
+                const text = resultData.data?.code || resultData.code || '';
                 // 清理识别结果：移除空格和换行
                 const cleanedText = text.replace(/\s+/g, '');
 
-                // 验证结果长度
-                if (this.options.expectedLength && cleanedText.length !== this.options.expectedLength) {
-                    console.warn(`验证码长度不符: 期望 ${this.options.expectedLength}, 实际 ${cleanedText.length}, 文本: ${cleanedText}`);
-
-                    // 如果置信度低或长度不对，可能识别错误，重试
-                    if (attempt < this.options.maxRetries) {
-                        await new Promise(resolve => setTimeout(resolve, this.options.retryDelay));
-                        continue;
-                    }
+                // 验证结果：长度 + 字符集（默认 4 位数字）
+                if (!this.isValidCode(cleanedText)) {
+                    console.warn(`验证码格式不符: 期望 ${this.options.expectedLength} 位 [${this.options.charset}], 实际 ${cleanedText.length} 位, 文本: ${cleanedText}`);
+                    throw new CaptchaFormatError(cleanedText);
                 }
                 const processingTime = Date.now() - startTime;
                 return {
@@ -77,6 +72,10 @@ export class CaptchaRecognizer implements CaptchaRecognizerObject {
                 lastError = error as Error;
                 console.warn(`识别尝试 ${attempt} 失败:`, error);
 
+                // 同一张图重复 OCR 结果不变（ddddocr 是确定性的）：格式错误直接交给上层换一张新图
+                if (error instanceof CaptchaFormatError) {
+                    throw error;
+                }
                 if (attempt < this.options.maxRetries) {
                     await new Promise(resolve => setTimeout(resolve, this.options.retryDelay));
                 }
@@ -84,6 +83,17 @@ export class CaptchaRecognizer implements CaptchaRecognizerObject {
         }
 
         throw new Error(`验证码识别失败，最大重试次数 ${this.options.maxRetries} 已用完: ${lastError?.message}`);
+    }
+
+    /** 结果必须是 expectedLength 位，且每个字符都在 charset 内 */
+    private isValidCode(code: string): boolean {
+        if (!code) return false;
+        if (this.options.expectedLength && code.length !== this.options.expectedLength) return false;
+        const allowed = new Set(this.options.charset);
+        for (const ch of code) {
+            if (!allowed.has(ch)) return false;
+        }
+        return true;
     }
 
     /**

@@ -248,7 +248,6 @@ export async function installRuntime(): Promise<boolean> {
       };
       toast(r.message || `${action}完成`, 'success', 5000);
       await refreshRuntime();
-      // CLI 更新后旧运行时进程仍在内存里跑旧代码（例如 OCR 从 Python 改为 ddddocr-node），
       // 自动重启本地运行时，避免后续请求命中旧版本代码或已删除的脚本文件。
       if (wasOnline && isLocalRuntime()) {
         await syncRuntimeVersionIfNeeded();
@@ -334,7 +333,6 @@ let runtimeSyncPromise: Promise<boolean> | null = null;
 
 /**
  * CLI 已更新但本地运行时仍在跑旧代码时，自动重启运行时加载新版本。
- * 典型场景：桌面端/CLI 升级后，旧的运行时进程仍在运行（例如 OCR 从 Python 改为 ddddocr-node）。
  */
 export function syncRuntimeVersionIfNeeded(): Promise<boolean> {
   if (!isTauri || !store.online || !isLocalRuntime() || !localRuntimeVersionMismatch()) {

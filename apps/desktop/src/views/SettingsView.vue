@@ -32,7 +32,9 @@
               <div class="settings-head">
                 <div>
                   <h2>桌面端</h2>
-                  <p>桌面端自身连接 HotWave 运行时的地址与管理员 Token（覆盖 <code>~/.hotwave/.env</code> 中的对应值）。</p>
+                  <p>
+                    桌面端自身连接 HotWave 运行时的地址与管理员 Token（覆盖 <code>~/.hotwave/.env</code> 中的对应值）。
+                  </p>
                 </div>
               </div>
 
@@ -41,12 +43,7 @@
                 <div class="form-grid">
                   <div class="field">
                     <label>运行时地址</label>
-                    <input
-                      v-model="baseUrl"
-                      class="input"
-                      placeholder="http://127.0.0.1:8791"
-                      spellcheck="false"
-                    />
+                    <input v-model="baseUrl" class="input" placeholder="http://127.0.0.1:8791" spellcheck="false" />
                     <span class="muted" style="font-size: 12px">
                       默认读取 <code>~/.hotwave/.env</code> 中的监听地址；远程主机（Tailscale）可在此覆盖。
                     </span>
@@ -97,8 +94,8 @@
                           ? '已安装'
                           : '未安装'
                         : isTauri
-                          ? '未检测'
-                          : '浏览器预览'
+                        ? '未检测'
+                        : '浏览器预览'
                     }}
                     <span v-if="store.runtimeInstall.state === 'installing'" class="muted"> · 正在安装…</span>
                   </div>
@@ -119,8 +116,15 @@
                   <div class="k">最新版本</div>
                   <div class="v mono">
                     {{ store.runtimeEnv?.latestVersion ? 'v' + store.runtimeEnv.latestVersion : '未知' }}
-                    <span v-if="store.runtimeEnv?.updateAvailable" class="tag warn" style="margin-left: 6px">有新版本</span>
-                    <span v-else-if="store.runtimeEnv?.installed && store.runtimeEnv?.version" class="tag success" style="margin-left: 6px">已是最新</span>
+                    <span v-if="store.runtimeEnv?.updateAvailable" class="tag warn" style="margin-left: 6px"
+                      >有新版本</span
+                    >
+                    <span
+                      v-else-if="store.runtimeEnv?.installed && store.runtimeEnv?.version"
+                      class="tag success"
+                      style="margin-left: 6px"
+                      >已是最新</span
+                    >
                   </div>
                   <div class="k">Node.js</div>
                   <div class="v mono">
@@ -146,32 +150,29 @@
                       !store.online
                         ? '运行时未连接'
                         : ocrStatus
-                          ? ocrStatus.install?.state === 'checking' || ocrStatus.install?.state === 'installing'
-                            ? '正在检测…'
-                            : ocrStatus.ready
-                              ? '已就绪'
-                              : '检测失败'
-                          : '未检测'
+                        ? ocrStatus.install?.state === 'checking' || ocrStatus.install?.state === 'installing'
+                          ? '正在检测…'
+                          : ocrStatus.ready
+                          ? '已就绪'
+                          : '检测失败'
+                        : '未检测'
                     }}
                     <span v-if="ocrStatus?.ddddocr && ocrStatus.ddddocr !== 'missing'" class="muted">
                       · ddddocr-node {{ ocrStatus.ddddocr }}
                     </span>
-                    <span v-if="ocrStatus?.node" class="muted mono" style="margin-left: 6px">· Node {{ ocrStatus.node }}</span>
+                    <span v-if="ocrStatus?.node" class="muted mono" style="margin-left: 6px"
+                      >· Node {{ ocrStatus.node }}</span
+                    >
                   </div>
                 </div>
                 <div v-if="ocrStatus && !ocrStatus.ready" class="muted" style="font-size: 12px; margin-top: 8px">
-                  查询实盘账户需要 OCR 识别验证码。OCR 已随 hotwave 内置（ddddocr-node），无需安装 Python；
-                  若自检失败，请重新安装或更新 HotWave，或点击下方按钮重新检测。
+                  查询实盘账户需要 OCR 识别验证码。 若自检失败，请重新安装或更新 HotWave，或点击下方按钮重新检测。
                 </div>
                 <div v-if="ocrStatus?.install?.detail" class="muted" style="font-size: 12px; margin-top: 4px">
                   {{ ocrStatus.install.detail }}
                 </div>
                 <div style="display: flex; gap: 8px; margin-top: 8px">
-                  <button
-                    class="btn small"
-                    :disabled="!store.online || ocrRefreshing"
-                    @click="recheckOcr"
-                  >
+                  <button class="btn small" :disabled="!store.online || ocrRefreshing" @click="recheckOcr">
                     {{ ocrRefreshing ? '检测中…' : '检测 OCR' }}
                   </button>
                 </div>
@@ -206,8 +207,8 @@
                           ? '更新中…'
                           : '安装中…'
                         : store.runtimeEnv?.updateAvailable
-                          ? '更新 HotWave'
-                          : '安装 HotWave'
+                        ? '更新 HotWave'
+                        : '安装 HotWave'
                     }}
                   </button>
                 </div>
@@ -220,15 +221,18 @@
                   class="muted"
                   style="font-size: 12px; margin-top: 8px"
                 >
-                  当前 Node.js {{ store.runtimeEnv.nodeVersion || '' }} 低于 HotWave 要求的 22.12；
-                  请安装 Node.js 22 LTS（或使用 nvm use 22）后重新打开桌面端，否则本地运行时无法启动。
+                  当前 Node.js {{ store.runtimeEnv.nodeVersion || '' }} 低于 HotWave 要求的 22.12； 请安装 Node.js 22
+                  LTS（或使用 nvm use 22）后重新打开桌面端，否则本地运行时无法启动。
                 </div>
                 <div v-if="store.runtimeInstall.message" class="muted" style="font-size: 12px; margin-top: 8px">
                   {{ store.runtimeInstall.message }}
                 </div>
                 <div class="muted" style="font-size: 12px; margin-top: 6px">
-                  未检测到 HotWave 时自动安装；已安装但不是最新版本时自动更新（<code>npm install -g hotwave@latest --registry=https://registry.npmmirror.com</code>，使用国内 npm 镜像，需要 Node.js 22.12+ 与网络）。Windows 安装器在安装阶段会直接安装/更新到最新版。
-                  未配置远程服务器地址（运行时地址为本机回环）且本地运行时未启动时，桌面端启动会自动执行 <code>hotwave start</code> 并连接。
+                  未检测到 HotWave 时自动安装；已安装但不是最新版本时自动更新（<code
+                    >npm install -g hotwave@latest --registry=https://registry.npmmirror.com</code
+                  >，使用国内 npm 镜像，需要 Node.js 22.12+ 与网络）。Windows 安装器在安装阶段会直接安装/更新到最新版。
+                  未配置远程服务器地址（运行时地址为本机回环）且本地运行时未启动时，桌面端启动会自动执行
+                  <code>hotwave start</code> 并连接。
                 </div>
               </div>
             </template>
@@ -251,9 +255,7 @@
                     :class="{ active: store.theme === t.id }"
                     @click="setTheme(t.id)"
                   >
-                    <span class="theme-swatch" :class="t.id">
-                      <i></i><i></i>
-                    </span>
+                    <span class="theme-swatch" :class="t.id"> <i></i><i></i> </span>
                     {{ t.label }}
                   </button>
                 </div>
@@ -267,8 +269,8 @@
                   <h2>{{ currentEnvGroup }}</h2>
                   <p>
                     对应 HotWave <code>.env</code> 参数，修改会立即写入
-                    <code>{{ envView?.file || (isTauri ? store.config.home + '/.env' : '~/.hotwave/.env') }}</code>；
-                    保存后 1.2 秒内无新修改且运行时在线时会自动重启运行时使新配置生效（也可点击「重启运行时」）。
+                    <code>{{ envView?.file || (isTauri ? store.config.home + '/.env' : '~/.hotwave/.env') }}</code
+                    >； 保存后 1.2 秒内无新修改且运行时在线时会自动重启运行时使新配置生效（也可点击「重启运行时」）。
                     敏感项不会回显，留空表示保持不变。
                   </p>
                 </div>
@@ -279,9 +281,7 @@
                 >
                   <AppIcon name="refresh" :size="13" />重启运行时
                 </button>
-                <button class="btn ghost small" @click="reloadEnv">
-                  重新读取
-                </button>
+                <button class="btn ghost small" @click="reloadEnv">重新读取</button>
               </div>
 
               <div v-if="!isTauri" class="alert">浏览器预览模式只读；请在桌面端中编辑 .env 参数。</div>
@@ -320,12 +320,11 @@
                             v-if="spec.kind === 'secret' && isSet(spec.key)"
                             class="tag success"
                             style="margin-left: 6px"
-                          >已设置</span>
-                          <span
-                            v-else-if="!isSet(spec.key) && spec.default"
-                            class="tag"
-                            style="margin-left: 6px"
-                          >使用默认</span>
+                            >已设置</span
+                          >
+                          <span v-else-if="!isSet(spec.key) && spec.default" class="tag" style="margin-left: 6px"
+                            >使用默认</span
+                          >
                         </div>
                       </div>
                       <div class="settings-row-control">
@@ -425,10 +424,10 @@
                       store.config.tokenSource === 'env'
                         ? '~/.hotwave/.env'
                         : store.config.tokenSource === 'override'
-                          ? '桌面端覆盖配置'
-                          : store.config.tokenSource === 'preview'
-                            ? '浏览器预览'
-                            : '未配置'
+                        ? '桌面端覆盖配置'
+                        : store.config.tokenSource === 'preview'
+                        ? '浏览器预览'
+                        : '未配置'
                     }}
                   </div>
                   <div class="k">客户端版本</div>
@@ -505,9 +504,7 @@ const sectionGroups = computed(() => [
   },
 ]);
 
-const currentEnvGroup = computed(() =>
-  section.value.startsWith('env:') ? section.value.slice('env:'.length) : '',
-);
+const currentEnvGroup = computed(() => (section.value.startsWith('env:') ? section.value.slice('env:'.length) : ''));
 
 const currentSubgroups = computed(() => {
   const group = currentEnvGroup.value;

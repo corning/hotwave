@@ -2,7 +2,6 @@
  * OCR 插件（内置 ddddocr-node + 工具 + 可观测状态）
  *
  * 识别本体在 `src/trader/captcha/worker.mjs`（Node + ddddocr-node）：需要时由 TS spawn 一次性进程
- * （见 src/common/ocr.ts），没有 HTTP 服务、没有端口、没有远程模式，也不需要 Python。
  *
  * 本插件做三件事：
  *   1. 以服务形式暴露给运行时（ctx.get('ocr')）
@@ -30,7 +29,8 @@ export function createOcrPlugin(out?: any[]) {
           return localOcrStatus();
         },
         recognize(imageBase64: string) {
-          return ocrPredict(String(imageBase64), { expectedLength: 4 });
+          // 通用验证码识别，不限定为数字（东财登录走 utils.recognizeCaptcha 的 digitsOnly 路径）
+          return ocrPredict(String(imageBase64));
         },
       };
 
@@ -41,7 +41,7 @@ export function createOcrPlugin(out?: any[]) {
         name: 'ocr_captcha',
         description:
           '识别验证码图片（base64，可带 data URL 前缀），返回识别出的文本。用于实盘登录等需要打码的场景。' +
-          '使用内置 ddddocr-node 在本机识别，不需要额外服务，也不依赖 Python。',
+          '使用内置 ddddocr-node 在本机识别。',
         parameters: {
           image_base64: { type: 'string', required: true, description: '验证码图片的 base64 编码' },
         },

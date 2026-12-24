@@ -94,7 +94,6 @@ async function cmdInit(argv: string[]): Promise<void> {
   if (init.created.length) console.log('[init] 新建目录  ' + init.created.join(', '));
   if (!init.envCreated) console.log('[init] 配置已存在，未覆盖: ' + hotwavePaths().envFile);
 
-  // OCR：ddddocr-node 已作为 hotwave 依赖内置，无需 Python/pip/venv；这里只做端到端自检
   console.log('[init] OCR 运行时（内置 ddddocr-node，仅实盘登录验证码需要）');
   const setup = await ensureOcrRuntime({ install: !noOcr });
   if (setup.status === 'ok') {
@@ -151,7 +150,6 @@ async function cmdDoctor(): Promise<void> {
   console.log('  API Key  ' + (hasKey ? '✓' : '✗ 未设置（ANTHROPIC_API_KEY 或 OPENAI_API_KEY）'));
   console.log('  model    ' + (envString('HOTWAVE_MODEL') || '(未设置)'));
   console.log('[ocr]');
-  console.log('  模式      内置 ddddocr-node（Node 工作进程，无 Python 依赖）');
   console.log('  Node      ' + process.version);
   try {
     const info = await ocrInfo();
@@ -372,7 +370,7 @@ function cmdDevices(): void {
     const state = d.revoked_at ? '已解绑' : '已配对';
     console.log(
       '          ' + d.role.padEnd(9) + '  ' + state.padEnd(8) + '  ' + (d.device_id || '').padEnd(22) + '  ' +
-        (d.name || '').padEnd(14) + '  ' + (d.last_seen_at || '-'),
+      (d.name || '').padEnd(14) + '  ' + (d.last_seen_at || '-'),
     );
   }
 }
@@ -568,8 +566,8 @@ function cmdPluginList(): void {
     const state = !p.installed ? '未安装' : p.enabled ? '已启用' : '已禁用';
     console.log(
       '  ' + p.package.padEnd(36) + '  ' + state.padEnd(6) +
-        '  ' + (p.version ? 'v' + p.version : '-') +
-        (p.source === 'managed' ? '  (plugins/)' : p.source === 'hotwave' ? '  (内置依赖)' : ''),
+      '  ' + (p.version ? 'v' + p.version : '-') +
+      (p.source === 'managed' ? '  (plugins/)' : p.source === 'hotwave' ? '  (内置依赖)' : ''),
     );
     printPluginWarnings(p.warnings, p.errors);
   }
@@ -640,7 +638,7 @@ function cmdPluginSetEnabled(argv: string[], enabled: boolean): void {
 }
 
 function cmdPluginInfo(argv: string[]): void {
-  const name = argv.find((a) => !a.startsWith('-')); 
+  const name = argv.find((a) => !a.startsWith('-'));
   if (!name) {
     console.error('[plugin] 缺少包名，用法：hotwave plugin info <包名>');
     process.exitCode = 1;
@@ -693,7 +691,7 @@ const infoCommands = ['version', '--version', '-v', 'help', '--help', '-h'];
 if (Number.isFinite(nodeMajor) && !nodeSupported && !infoCommands.includes(cmd)) {
   console.error(
     'hotwave 需要 Node.js 22.12 或更高版本；当前为 ' + process.version + '。\n' +
-      '  请安装 Node.js 22 LTS（https://nodejs.org/），或使用 nvm use 22 后重新打开终端/桌面端再试。',
+    '  请安装 Node.js 22 LTS（https://nodejs.org/），或使用 nvm use 22 后重新打开终端/桌面端再试。',
   );
   process.exit(1);
 }

@@ -15,8 +15,8 @@ const nodeVersionOk = NODE_MAJOR > 22 || (NODE_MAJOR === 22 && NODE_MINOR >= 12)
 if (Number.isFinite(NODE_MAJOR) && !nodeVersionOk) {
   console.error(
     '[runtime] Node 版本过低：当前 ' + process.version + '，需要 >= 22.12。\n' +
-      '  常见原因：shell 命中了旧版 Node（如 DevEco Studio 自带、系统 /usr/local/bin）。\n' +
-      '  处理：nvm use 22+，或把 nvm 的 bin 目录前置到 PATH 后重试。',
+    '  常见原因：shell 命中了旧版 Node（如 DevEco Studio 自带、系统 /usr/local/bin）。\n' +
+    '  处理：nvm use 22+，或把 nvm 的 bin 目录前置到 PATH 后重试。',
   );
   process.exit(1);
 }
@@ -225,7 +225,6 @@ async function main() {
         ...s,
         itemsList: list,
         lastIngestAt,
-        // 内置监控引擎状态（替代 Python 瘦客户端）：轮询次数 / 行情源 / 最近一次耗时
         engine: gw ? gw.monitorEngine.status() : { enabled: false, intervalMs: 0, polls: 0 },
         recentAlerts: gw ? gw.monitorManager.getAlertHistory(20) : [],
       });
@@ -326,9 +325,9 @@ async function main() {
       if (err?.code === 'EADDRINUSE') {
         console.error(
           '[runtime] 端口 ' + HOST + ':' + PORT + ' 已被占用，本进程退出（同一时间只允许一个实例）。\n' +
-            '  排查占用者：lsof -nP -iTCP:' + PORT + ' -sTCP:LISTEN\n' +
-            '  若占用者是 launchd 常驻服务，先停它：\n' +
-            '    launchctl bootout gui/$(id -u)/com.hotwave.runtime',
+          '  排查占用者：lsof -nP -iTCP:' + PORT + ' -sTCP:LISTEN\n' +
+          '  若占用者是 launchd 常驻服务，先停它：\n' +
+          '    launchctl bootout gui/$(id -u)/com.hotwave.runtime',
         );
         process.exit(1);
       }
@@ -372,7 +371,6 @@ async function main() {
   console.log('[runtime] 客户端 API http://' + HOST + ':' + PORT + '/api（配对: hotwave pair）');
 
   // 后台对内置 ddddocr-node 做一次端到端自检（模型 + 原生库），不阻塞运行时启动：
-  // 不依赖 Python / venv / pip；失败只告警，可通过 /api/ocr/status 或 hotwave ocr status 查看。
   void ensureOcrRuntime({ quiet: true })
     .then((setup) => {
       if (setup.status === 'ok') {

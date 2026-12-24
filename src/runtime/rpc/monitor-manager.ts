@@ -2,7 +2,6 @@
  * MonitorManager — 监控订阅管理
  *
  * 管理监控标的的订阅/取消订阅，处理告警冷却和去重，
- * 供 monitor.* RPC 处理器和 Python Monitor Engine 使用。
  */
 
 import crypto from "node:crypto";
@@ -98,7 +97,6 @@ export class MonitorManager {
 
   // ============== 告警处理 ==============
 
-  /** 触发告警（由 Python Monitor Engine 或内部检测调用） */
   raiseAlert(alert: Omit<MonitorAlert, "id" | "timestamp">): MonitorAlert | null {
     const itemId = alert.item.id;
 

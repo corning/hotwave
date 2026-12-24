@@ -38,7 +38,7 @@
 - **Windows（NSIS 安装器）**：`src-tauri/nsis/hooks.nsh` 的 `NSIS_HOOK_POSTINSTALL` 在安装阶段直接执行 `npm install -g hotwave@latest --registry=https://registry.npmmirror.com`（未安装则安装、已安装但不是最新则更新）；没有 npm 时弹窗提示先安装 Node.js 22.12+。
 - **macOS（DMG）**：DMG 拖拽安装无法执行脚本，桌面端每个版本首次启动时都会检查一次（即使运行时在线）：未安装则自动安装，已安装但不是最新版则自动执行 `npm install -g hotwave@latest --registry=https://registry.npmmirror.com` 更新；之后运行时不可用时也会检查。状态与「更新 HotWave」按钮显示在离线横幅与「设置 → HotWave 运行时」中，可手动重试。
 - 自动安装/更新统一附加 `--registry=https://registry.npmmirror.com`（国内 npm 镜像），需要本机已有 Node.js 22.12+ 与 npm 以及网络。
-- **实盘 OCR（ddddocr-node）**：OCR 已随 `hotwave` npm 依赖内置，运行时启动后在后台做一次模型与原生依赖自检，无需 Python / venv / pip。设置页「HotWave 运行时」卡片显示 OCR 状态（ddddocr-node 版本、Node 版本）并提供「检测 OCR」按钮；`hotwave ocr status` / `hotwave ocr selftest` 也可手动查看与检测。
+- **实盘 OCR（ddddocr-node）**：OCR 已随 `hotwave` npm 依赖内置，运行时启动后在后台做一次模型与原生依赖自检。设置页「HotWave 运行时」卡片显示 OCR 状态（ddddocr-node 版本、Node 版本）并提供「检测 OCR」按钮；`hotwave ocr status` / `hotwave ocr selftest` 也可手动查看与检测。
 - **Windows 静默运行**：桌面端调用 `hotwave` / `npm` / `node` / `tasklist` / `taskkill` 等控制台程序时统一使用 `CREATE_NO_WINDOW`，点击设置、检测运行时、重启运行时或启动本地运行时都不会弹出控制台窗口。
 - **升级后自动重启本地运行时**：桌面端启动、CLI 安装/更新完成或点击「检测」时会比较正在运行的本地运行时版本（`/api/health`）与已安装 CLI 版本；不一致时自动重启运行时，避免旧进程继续引用升级前已删除的代码或文件。设置页显示「当前版本」与「运行中版本」，不一致时给出提示。
 - **本地运行时自动启动**：桌面端启动时会先做健康检查；如果未在设置页配置远程服务器地址（运行时地址解析为 `127.0.0.1` / `localhost` / `::1` 等回环地址）且本地运行时未启动，会自动执行 `hotwave start` 并等待健康检查通过后连接；CLI 未安装或不是最新时会先安装/更新。如果配置了远程地址（例如 Tailscale 域名或其它主机 IP），不会自动启动本地运行时，仅连接远程主机。

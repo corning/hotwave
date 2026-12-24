@@ -1,11 +1,9 @@
 /**
- * OCR（ddddocr-node）运行时：TS 直接 spawn Node 工作进程，不再依赖 Python
  *
  * 工作进程脚本：src/trader/captcha/worker.mjs（随 npm 包 src/** 分发）
  *
  * 为什么用 Node：ddddocr-node 直接携带 ONNX 模型（MIT），onnxruntime-node 提供
  * Windows / macOS / Linux 的预编译二进制；用户机器只需要已有的 Node，不再要求安装
- * Python、venv 或 pip 包。一次识别约 0.8-1.5s（含模型加载），验证码只在实盘登录时出现，
  * 因此按需 spawn 一次性进程，进程退出即释放模型与原生库内存。
  *
  * 依赖安装在 hotwave 自己的 node_modules 中（package.json 的 dependencies），
@@ -134,7 +132,7 @@ function runWorker(payload: Record<string, unknown>, opts: WorkerCall = {}): Pro
       finish(
         new Error(
           'OCR 工作进程启动失败: ' + (e.code === 'ENOENT' ? '找不到 Node 可执行文件 ' + process.execPath : e.message) +
-            '\n' + OCR_HINT,
+          '\n' + OCR_HINT,
         ),
       );
     });
@@ -186,18 +184,24 @@ export async function ocrSelftest(opts: WorkerCall = {}): Promise<{
   return runWorker({ op: 'selftest' }, { timeoutMs: 120_000, ...opts });
 }
 
-/** 识别验证码（返回识别文本，可能为空串） */
+/**
+ * 识别验证码（返回识别文本，可能为空串）
+ *
+ * digitsOnly：只给纯数字验证码用。在 ddddocr 的 logits 上把候选限制为数字 + blank 后再解码，
+ * 避免默认字符集把数字认成 o/i/z 等字母；不传时保持原来的通用识别。
+ *
+ * 注意：同图识别结果是确定的，这里不做“结果不对就再识别一次”的重试（重试只会得到同样的结果）。
+ */
 export async function ocrPredict(
   imageBase64: string,
-  opts: WorkerCall & { expectedLength?: number; maxTimes?: number } = {},
+  opts: WorkerCall & { digitsOnly?: boolean } = {},
 ): Promise<string> {
   if (!imageBase64 || typeof imageBase64 !== 'string') throw new Error('image_base64 为空');
   const data = await runWorker(
     {
       op: 'predict',
       image_base64: imageBase64,
-      expected_length: opts.expectedLength ?? 4,
-      max_times: opts.maxTimes ?? 5,
+      digits_only: opts.digitsOnly === true,
     },
     { timeoutMs: opts.timeoutMs ?? 90_000 },
   );

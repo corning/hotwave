@@ -2,16 +2,17 @@
 /**
  * OCR 工作进程（Node + ddddocr-node）：由 hotwave 的 TS 侧按需 spawn，不常驻、不占端口。
  *
- * 为什么用 Node 而不是 Python：ddddocr-node 直接携带 ONNX 模型（MIT），
  * onnxruntime-node 提供 Windows / macOS / Linux 预编译二进制；用户机器上只需要已有的 Node，
- * 不再要求安装 Python、venv 或 pip 包。一次识别约 0.8-1.5s（含模型加载），
  * 只在实盘登录需要打验证码时触发，因此按需启动一次性进程最简单可靠。
  *
  * 协议（stdin 一行 JSON → stdout 一行 JSON）：
- *   {"op":"predict","image_base64":"<不带 data URL 前缀或带均可>",
- *    "expected_length":4,"max_times":5}
+ *   {"op":"predict","image_base64":"<不带 data URL 前缀或带均可>","digits_only":true}
  *   响应 {"ok":true,"op":"predict","code":"3982","elapsed":0.8}
  *        {"ok":false,"error":"...","stage":"import|predict"}
+ *
+ *   digits_only 只给纯数字验证码用（如东财）：不直接用默认字符集的 argmax，而是把候选
+ *   限制为 blank + 0-9 后再解码。默认字符集里 o/i/z/g 等字母形状与数字接近，会把数字
+ *   类压下去，导致 4 位结果里夹字母；受限后能选回最可能的数字。不传时保持通用识别。
  *
  *   {"op":"selftest"}        识别内置的 4 位数字验证码样本，返回 expect/code/match
  *   {"op":"info"}            返回 Node / ddddocr-node 版本
@@ -22,6 +23,7 @@
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const SELFTEST_EXPECT = '3982';
@@ -48,6 +50,56 @@ async function getOcr() {
     ocrInstance = new DdddOcr();
   }
   return ocrInstance;
+}
+
+/**
+ * CTC 贪心解码，但每个时间步只在 {blank(0)} ∪ 数字类 里取 argmax。
+ *
+ * 不能用 ocr.setRanges('0123456789') 代替：它只是把字母从“已选出的结果”里过滤掉，
+ * 会把该位直接丢掉（4 位变 3 位），不会改选数字。这里必须拿到同一份 logits 重新取 argmax。
+ * dims 为 ddddocr 的 [T, 1, C]，class 轴在最后。
+ */
+export function decodeDigitsOnly(cpuData, dims, charset) {
+  const steps = dims[0];
+  const classCount = dims[dims.length - 1];
+  const candidates = [0];
+  for (const ch of '0123456789') {
+    const idx = charset.indexOf(ch);
+    if (idx > 0) candidates.push(idx);
+  }
+  if (candidates.length !== 11) throw new Error('ddddocr 字符集缺少数字类，无法做数字受限解码');
+
+  let out = '';
+  let last = -1;
+  for (let t = 0; t < steps; t++) {
+    const base = t * classCount;
+    let best = 0;
+    let bestScore = -Infinity;
+    for (const idx of candidates) {
+      const score = cpuData[base + idx];
+      if (score > bestScore) {
+        bestScore = score;
+        best = idx;
+      }
+    }
+    if (best === last) continue;
+    last = best;
+    if (best !== 0) out += charset[best];
+  }
+  return out;
+}
+
+/** 用 ddddocr-node 的内部推理入口拿 logits，再按数字候选集解码（package.json 已锁 2.3.0） */
+async function classifyDigitsOnly(ocr, buf) {
+  const inner = ocr && ocr._ocr;
+  if (!inner || typeof inner._preProcessImage !== 'function' || typeof inner._run !== 'function') {
+    throw new Error('ddddocr-node 内部接口不匹配，数字受限解码不可用（当前锁定版本 2.3.0）');
+  }
+  const { ort } = await import(new URL('./ort/index.js', import.meta.resolve('ddddocr-node')).href);
+  const { floatData, targetHeight, targetWidth } = await inner._preProcessImage(buf);
+  const input = new ort.Tensor('float32', floatData, [1, 1, targetHeight, targetWidth]);
+  const { cpuData, dims, charset } = await inner._run(input);
+  return decodeDigitsOnly(cpuData, dims, charset);
 }
 
 /** 读取 ddddocr-node 版本（不依赖其 package.json exports 是否暴露） */
@@ -112,14 +164,10 @@ async function handle(req) {
     const started = Date.now();
     const buf = decodeImage(req.image_base64);
     const ocr = await getOcr();
-    const expected = Number(req.expected_length) || 0;
-    let times = Number(req.max_times);
-    if (!Number.isFinite(times)) times = 5;
-    let code = String(await ocr.classification(buf));
-    while (times > 0 && expected > 0 && code.length !== expected) {
-      code = String(await ocr.classification(buf));
-      times -= 1;
-    }
+    // 同一张图的识别结果是确定的，按长度不符反复识别没有意义（只会白跑模型）。
+    const code = req.digits_only === true
+      ? await classifyDigitsOnly(ocr, buf)
+      : String(await ocr.classification(buf));
     return { ok: true, op: 'predict', code, elapsed: Number(((Date.now() - started) / 1000).toFixed(3)) };
   }
 
@@ -166,6 +214,9 @@ async function main() {
   }
 }
 
-main().catch((e) => {
-  reply({ ok: false, error: e?.message || String(e), stage: 'run' }, 1);
-});
+const isMain = Boolean(process.argv[1]) && pathToFileURL(process.argv[1]).href === import.meta.url;
+if (isMain) {
+  main().catch((e) => {
+    reply({ ok: false, error: e?.message || String(e), stage: 'run' }, 1);
+  });
+}

@@ -1,6 +1,6 @@
 # HotWave 热浪
 
-> 面向 A 股市场的单用户金融 AI Agent 终端：对话投研、行情工具、模拟/实盘（目前仅支持东方财富）交易、实时监控与定时决策；数据落本地 SQLite，手机 APP 通过扫码配对接入。
+> 面向 A 股市场的个人金融 AI Agent 终端：对话投研、行情工具、模拟/实盘（目前仅支持东方财富）交易、实时监控与定时决策；数据落本地 SQLite，手机 APP 通过扫码配对接入。
 
 ![Node](https://img.shields.io/badge/node-%3E%3D22-339933)
 ![SQLite](https://img.shields.io/badge/storage-SQLite-003B57)
@@ -9,7 +9,7 @@
 
 ## 仓库结构
 
-本仓库采用 **核心 MIT 开源 + 客户端源码可见（BSL）**：核心运行时与可选客户端分开发布，**核心可独立运行**，客户端不参与 npm 发布：
+本仓库采用 **核心 MIT 开源 + 客户端源码可见（BSL）**：核心运行时与可选客户端分开发布，**核心可独立运行**
 
 | 目录 | 内容 | 是否必需 | 许可证 |
 |------|------|----------|--------|
@@ -19,7 +19,7 @@
 | [docs](docs) | 客户端接口契约与配对说明 | 文档 | 同所属组件 |
 
 ```bash
-pnpm install && pnpm build && pnpm start      # 只跑核心
+pnpm install && pnpm build && pnpm start      # 只跑核心，建议安装桌面端，方便配置
 cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 ```
 
@@ -28,7 +28,7 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 
 ## 下载客户端安装包
 
-不通过应用商店分发，安装包托管在 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.8)，可直接下载或手机扫码。
+客户端都没有在应用商店分发，安装包托管在 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.8)，可直接下载或手机扫码。
 
 > 客户端 0.2.7 / 1.0.1 在 v0.2.9 中无改动，安装包仍托管在 v0.2.8；核心 0.2.7 的发布说明见 [v0.2.9](https://github.com/corning/hotwave/releases/tag/v0.2.9)。
 
@@ -38,7 +38,7 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 |------|--------|------|------|
 | Android | [HotWave-1.0.1-android.apk](https://github.com/corning/hotwave/releases/download/v0.2.8/HotWave-1.0.1-android.apk) | 33 MB | release 构建，当前使用 debug 签名，可直接侧载安装；发布版仅允许 HTTPS（Tailscale） |
 | HarmonyOS | [HotWave-1.0.1-harmonyos.hap](https://github.com/corning/hotwave/releases/download/v0.2.8/HotWave-1.0.1-harmonyos.hap) | 21 MB | 调试签名，需开发者模式，用 `hdc install` 安装 |
-| iOS | 暂未提供 | — | 需要 Apple 开发者账号与 Xcode 签名 |
+| iOS | 暂未提供 | — | 可自行下载源码本地编译安装|
 
 **手机扫码直接下载**
 
@@ -47,7 +47,7 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 | <img src="docs/assets/qrcode-android.png" width="180" alt="Android APK 下载二维码" /> | <img src="docs/assets/qrcode-harmonyos.png" width="180" alt="HarmonyOS HAP 下载二维码" /> |
 | 扫码下载 Android APK（33 MB） | 扫码下载 HarmonyOS HAP（21 MB） |
 
-二维码内容为 GitHub Releases 的安装包直链（`v0.2.8`）；iOS 暂无安装包。
+二维码内容为 GitHub Releases 的安装包直链（`v0.2.8`）
 
 校验：[SHA256SUMS-mobile.txt](https://github.com/corning/hotwave/releases/download/v0.2.8/SHA256SUMS-mobile.txt)。
 
@@ -103,7 +103,7 @@ Windows 安装包未签名，浏览器下载后可能弹出「Windows 已保护�
 >
 > **本地运行时自动启动**：如果未在设置页配置远程服务器地址（运行时地址为本机回环地址），桌面端启动时会检查本地 HotWave 运行时是否已启动；未启动则自动执行 `hotwave start`，等待健康检查通过后连接（CLI 未安装或不是最新时会先安装/更新）。配置了远程地址时不会自动启动本地运行时。
 
-安装包统一托管在 GitHub Releases（仓库内不再存放二进制安装包）；发布新版本时上传对应 Release 资产并同步更新本页链接与二维码即可。
+安装包统一托管在 GitHub Releases；发布新版本时上传对应 Release 资产并同步更新本页链接与二维码即可。
 
 ## 界面预览
 
@@ -148,7 +148,7 @@ Windows 安装包未签名，浏览器下载后可能弹出「Windows 已保护�
 
 ## 1. 项目简介
 
-HotWave（热浪）是一个面向 A 股市场的单用户金融 Agent 运行时：核心运行时采用 MIT 许可证开源，客户端源码可见（BSL 1.1，非 OSI 开源）。它把大模型、工具调用、行情数据、交易通道、风控、监控、定时任务和本地数据库装进同一个进程，对外提供 HTTP/SSE 与 WebSocket 两种接入方式。
+HotWave（热浪）是一个面向 A 股市场的个人金融 Agent终端：核心运行时采用 MIT 许可证开源，客户端源码可见（BSL 1.1，非 OSI 开源）。集成大模型、工具调用、行情数据、交易通道、风控、监控、定时任务和本地数据库装进同一个进程，对外提供 HTTP/SSE 与 WebSocket 两种接入方式。
 
 本项目仅用于技术分享与学习研究，不提供证券投资顾问服务，也不推荐具体股票。
 
@@ -177,7 +177,7 @@ HotWave（热浪）是一个面向 A 股市场的单用户金融 Agent 运行时
 | 多模型 | 基于 pi-ai，支持 Anthropic、OpenAI 及兼容端点 |
 | 上下文压缩 | 超预算时把早期消息摘要进 system prompt，最近消息原样保留 |
 | 长期记忆 | memory_search / memory_get / memory_save 接入 Agent，工作区文档注入系统提示 |
-| 验证码识别 | 内置 ddddocr-node，按需启动一次性 Node 工作进程（无需 Python） |
+| 验证码识别 | 内置 ddddocr-node，按需启动一次性 Node 工作进程 |
 
 ## 3. 系统架构
 
@@ -321,7 +321,7 @@ HOTWAVE_PUBLIC_URL=https://<你的机器>.tailnet.ts.net
 hotwave pair
 ```
 
-终端会打印配对二维码与链接（2 分钟有效、单次使用）。手机 APP 扫码后即完成绑定。
+终端会打印配对二维码与链接（也可在桌面客户端生成，2 分钟有效、单次使用）。手机 APP 扫码后即完成绑定。
 
 6. 管理设备：
 
@@ -425,7 +425,7 @@ hotwave set TRADE_MODE=live LIVE_TRADE_ENABLED=true
 说明：
 
 - 账号密码只用于登录东方财富网页交易接口（`https://jywg.18.cn`），仅存本机 `~/.hotwave/.env`（文件权限 `600`），不会上传到任何地方，也不会随 npm 包分发。
-- 首次登录需要识别验证码：OCR 由内置的 `ddddocr-node` 提供，随 `hotwave` npm 依赖一起安装，不需要 Python / venv / pip；`hotwave start` 启动后会在后台校验一次模型与原生依赖（`hotwave ocr status` 可随时查看，`hotwave ocr selftest` 单独跑识别自检）。登录会话缓存在 `~/.hotwave/sessions/eastmoney_trader.session`（25 分钟有效，过期自动重新登录）。
+- 首次登录需要识别验证码：OCR 由内置的 `ddddocr-node` 提供，随 `hotwave` npm 依赖一起安装；`hotwave start` 启动后会在后台校验一次模型与原生依赖（`hotwave ocr status` 可随时查看，`hotwave ocr selftest` 单独跑识别自检）。登录会话缓存在 `~/.hotwave/sessions/eastmoney_trader.session`（25 分钟有效，过期自动重新登录）。登录成功后每 60 秒做一次只读资产查询作为会话心跳，连续 3 次失败会清掉本地有效期并重新登录。
 - **只查询资金/持仓不需要打开实盘开关**：`GET /api/account/summary?mode=live` 会用同一套账号读取真实资产；`TRADE_MODE` + `LIVE_TRADE_ENABLED` 只决定是否允许下单。
 - 未配置账号时，实盘相关接口返回 `未配置交易账户`，模拟盘不受影响。
 - 请务必先在模拟盘验证策略；实盘风险自负。
@@ -448,7 +448,7 @@ hotwave set TRADE_MODE=live LIVE_TRADE_ENABLED=true
 
 渠道变量见 `.env.example`：TELEGRAM_*、FEISHU_*、DINGTALK_*、WECHAT_*，以及 `CHANNELS_ENABLED`、`CHANNELS`。
 
-OCR：已内置 `ddddocr-node`（依赖 `onnxruntime-node` 的预编译二进制，覆盖 Windows / macOS / Linux），无需 Python 环境或额外配置；运行 `hotwave ocr status` 查看状态并执行识别自检，`hotwave ocr selftest` 只跑自检。`hotwave ocr install` 仅为兼容旧脚本保留，会执行同样的检查。
+OCR：已内置 `ddddocr-node`（依赖 `onnxruntime-node` 的预编译二进制，覆盖 Windows / macOS / Linux）；运行 `hotwave ocr status` 查看状态并执行识别自检，`hotwave ocr selftest` 只跑自检。`hotwave ocr install` 仅为兼容旧脚本保留，会执行同样的检查。
 
 ## 7. 客户端接入（APP / 桌面端）
 
