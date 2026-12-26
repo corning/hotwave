@@ -11,6 +11,7 @@
  */
 
 import { fetchMarket } from '../../data/market.js';
+import { fetchWithFamilyFallback } from '../../common/fetch.js';
 import type { MonitorAlert, MonitorItem } from './protocol.js';
 import { currentTradingSession } from './trading-session.js';
 import { envEnum } from '../../common/config.js';
@@ -117,7 +118,7 @@ async function quotesFromTencent(symbols: string[]): Promise<Map<string, Quote>>
   const out = new Map<string, Quote>();
   if (!symbols.length) return out;
   const qs = symbols.map(tencentSymbol).join(',');
-  const res = await fetch('https://qt.gtimg.cn/q=' + qs, {
+  const res = await fetchWithFamilyFallback('https://qt.gtimg.cn/q=' + qs, {
     headers: { 'User-Agent': 'Mozilla/5.0' },
     signal: AbortSignal.timeout(6000),
   });

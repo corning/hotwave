@@ -3,12 +3,13 @@
 // quote/kline/timeline 仍用腾讯（stock-data.ts），已支持股票/ETF/北交所。
 
 import { normalizeStockSymbol, pureStockCode, stockMarket, toTsCode } from './stock-symbol.js';
+import { fetchWithFamilyFallback } from '../../../common/fetch.js';
 
 const AGENT =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1';
 
 async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetchWithFamilyFallback(url, {
     headers: {
       'User-Agent': AGENT,
       Referer: 'https://quote.eastmoney.com/',

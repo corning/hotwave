@@ -1,14 +1,7 @@
-import dns from 'node:dns';
-import net from 'node:net';
+import { fetchWithFamilyFallback } from '../../../common/fetch.js';
 import { getStockList } from './stock-list.js';
 import { getEastmoneyTrades } from './eastmoney-data.js';
 import { normalizeStockSymbol, pureStockCode, stockMarket, stockPrefixByCode, toTencentSymbol, toTsCode, isIndexSymbol } from './stock-symbol.js';
-
-// 东财 push2his 等接口的 IPv6 节点拒绝 Node TLS 握手（UND_ERR_SOCKET "other side closed"）。
-// Node 24 默认 Happy Eyeballs（autoSelectFamily）先试 IPv6 → 被服务器 RST → 资金流等 "fetch failed"；
-// curl 可连（TLS 栈不同）。模块加载时统一强制 IPv4，进程内全局生效。
-net.setDefaultAutoSelectFamily(false);
-dns.setDefaultResultOrder('ipv4first');
 
 type CacheEntry<T> = { expiresAt: number; value: T };
 const cache = new Map<string, CacheEntry<unknown>>();
@@ -55,7 +48,7 @@ function tradingTtl(idleMs: number, tradingMs: number): number {
 
 // 腾讯盘口接口返回 GBK 编码，必须用 GBK 解码，否则中文名乱码
 async function fetchText(url: string): Promise<string> {
-  const response = await fetch(url, {
+  const response = await fetchWithFamilyFallback(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0 HotPursuit/1.0',
       Referer: 'https://stockapp.finance.qq.com/',
@@ -67,7 +60,7 @@ async function fetchText(url: string): Promise<string> {
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetchWithFamilyFallback(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0 HotPursuit/1.0',
       Referer: 'https://stockapp.finance.qq.com/',
@@ -448,7 +441,7 @@ type StockSearchResult = {
 };
 
 async function fetchEastmoneyJson<T>(url: string, body: unknown): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetchWithFamilyFallback(url, {
     method: 'POST',
     headers: {
       'User-Agent': AGENT,
@@ -466,7 +459,7 @@ async function fetchEastmoneyJson<T>(url: string, body: unknown): Promise<T> {
 }
 
 async function fetch10jqkaJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetchWithFamilyFallback(url, {
     headers: {
       'User-Agent': AGENT,
       Referer: 'https://eq.10jqka.com.cn/',

@@ -5,6 +5,7 @@
 // 供 provider 的 hot / f10 数据路径分发。
 
 import { getStockQuote } from './stock-data.js';
+import { fetchWithFamilyFallback } from '../../../common/fetch.js';
 
 const AGENT =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1';
@@ -77,7 +78,7 @@ export async function getEastmoneyRankList(type: string = 'hot', limit: number =
     url = 'https://emappdata.eastmoney.com/stockrank/getAllCurrHkUsList';
   }
 
-  const resp = await fetch(url, {
+  const resp = await fetchWithFamilyFallback(url, {
     method: 'POST',
     headers: {
       'User-Agent': AGENT,
@@ -145,7 +146,7 @@ export async function get10jqkaRankList(
 
   const url = 'https://dq.10jqka.com.cn/fuyao/hot_list_data/out/hot_list/v1/stock';
   const qs = new URLSearchParams({ stock_type: stockType, type, list_type: listType, _t: String(Math.random()) });
-  const resp = await fetch(`${url}?${qs}`, {
+  const resp = await fetchWithFamilyFallback(`${url}?${qs}`, {
     headers: {
       'User-Agent': AGENT,
       Referer: 'https://eq.10jqka.com.cn/',
@@ -237,7 +238,7 @@ export async function getEastmoneyF10Raw(type: string, code: string): Promise<un
   }
 
   const fullUrl = `${baseUrl}?${paramsMap[type]!.params}`;
-  const resp = await fetch(fullUrl, {
+  const resp = await fetchWithFamilyFallback(fullUrl, {
     headers: {
       'User-Agent': AGENT,
       Referer: 'https://emh5.eastmoney.com/',

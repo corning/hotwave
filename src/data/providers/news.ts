@@ -4,6 +4,8 @@
  * 直接抓取东财快讯列表，60s 内存缓存；分页用 sortEnd 游标。
  */
 
+import { fetchWithFamilyFallback } from '../../common/fetch.js';
+
 const EASTMONEY_URL = 'https://np-listapi.eastmoney.com/comm/web/getFastNewsList';
 const CACHE_TTL = 60_000;
 
@@ -36,7 +38,7 @@ export async function fetchNews(size = 10, sortEnd = ''): Promise<NewsPage> {
     if (c && Date.now() - c.ts < CACHE_TTL) return c.page;
   }
   const url = `${EASTMONEY_URL}?client=web&biz=web_724&fastColumn=102&sortEnd=${encodeURIComponent(sortEnd)}&pageSize=${n}&req_trace=1`;
-  const resp = await fetch(url, {
+  const resp = await fetchWithFamilyFallback(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
       Referer: 'https://kuaixun.eastmoney.com/',

@@ -14,6 +14,7 @@
  */
 
 import { type Channel, type ChannelConfig, type ChannelStatus, sessionKeyFor as skf, stripMarkdown } from "./types.js";
+import { fetchWithFamilyFallback } from "../common/fetch.js";
 import type { ChannelNotificationConfig } from "../runtime/rpc/notification-router.js";
 import { GatewayClient } from "../runtime/rpc/client.js";
 import type { EventFrame } from "../runtime/rpc/protocol.js";
@@ -305,7 +306,7 @@ export class DingtalkChannel implements Channel {
       });
 
       try {
-        const resp = await fetch(chat.webhook, {
+        const resp = await fetchWithFamilyFallback(chat.webhook, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body,

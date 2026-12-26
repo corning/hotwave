@@ -100,8 +100,8 @@ const STOCK_INFO_TTL_MS = 10 * 60 * 1000;
 
 /** 登录态内存缓存时长（与本地 session 文件有效期一致） */
 const SESSION_TTL_MS = 25 * 60 * 1000;
-/** 会话心跳间隔：每 60s 做一次只读资产查询，确认服务端仍认这个登录态 */
-const HEARTBEAT_INTERVAL_MS = 60_000;
+/** 会话心跳间隔：每 300s（5 分钟）做一次只读资产查询，确认服务端仍认这个登录态 */
+const HEARTBEAT_INTERVAL_MS = 300_000;
 /** 连续心跳失败达到该次数才判定会话失效（避免一次网络抖动就触发带验证码的重新登录） */
 const HEARTBEAT_FAILURE_THRESHOLD = 3;
 /** 自动登录最多尝试次数（有界重试，替代原来的 while(true) 无限重试） */

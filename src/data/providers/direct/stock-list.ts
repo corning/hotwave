@@ -8,20 +8,15 @@
  * - 沪深 A 股：m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23（~5549 只）
  * - 北交所：  m:0+t:81+s:2048（~347 只）
  * - ETF：     b:MK0021,b:MK0022,b:MK0023,b:MK0024（~1569 只）
+ * - 备用：东财 push2 被限流/封禁时，回退新浪财经全市场列表（hs_a + etf_hq_fund）
  *
  * 缓存策略：进程内存 + 落盘 ~/.hotwave/data/all_stocks.json（重启免重拉）；
- * 每日北京时间 08:30 后自动刷新一次（跨日触发）。
+ * 每日北京时间 08:30 后首次访问时刷新一次（跨日触发，无后台轮询定时器）。
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import dns from 'node:dns';
-import net from 'node:net';
-
-// 东财 push2 域名的 IPv6 节点拒绝 Node TLS 握手（bug-290），与 stock-data.ts 一致强制 IPv4。
-// stock-data.ts 已被引用时全局已生效，此处幂等设置以兼容本模块被独立加载的场景。
-net.setDefaultAutoSelectFamily(false);
-dns.setDefaultResultOrder('ipv4first');
+import { fetchWithFamilyFallback } from '../../../common/fetch.js';
 
 export interface StockEntry {
   symbol: string;
@@ -55,8 +50,8 @@ function addSuffix(symbol: string): string {
 }
 
 /** 北京时间 YYYY-MM-DD（与 heartbeat toBeijingDate 一致思路） */
-function beijingDateStr(): string {
-  return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+function beijingDateStr(ms: number = Date.now()): string {
+  return new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
 }
 
 /** 北京时间 HHMM（用于盘前刷新判断） */
@@ -77,6 +72,12 @@ export function setStockListDir(dir: string): void {
 
 let cache: StockEntry[] | null = null;
 let cacheDate = ''; // 内存缓存对应的北京日期
+// 刷新失败后的指数退避：避免上游限流时每分钟重试、把限流拖成长时间封禁
+const REFRESH_RETRY_BASE_MS = 5 * 60 * 1000;
+const REFRESH_RETRY_MAX_MS = 60 * 60 * 1000;
+let refreshFailures = 0;
+let nextRefreshAttemptAt = 0;
+let refreshInFlight: Promise<void> | null = null;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -88,7 +89,7 @@ async function fetchClistPage(fs: string, page: number): Promise<{ total: number
   let lastErr: unknown;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const resp = await fetch(url, {
+      const resp = await fetchWithFamilyFallback(url, {
         headers: { 'User-Agent': AGENT, Referer: 'https://quote.eastmoney.com/' },
         signal: AbortSignal.timeout(10_000),
       });
@@ -136,14 +137,89 @@ async function fetchGroup(group: { fs: string; type: number }): Promise<StockEnt
   return out;
 }
 
+// 备用源（新浪财经）：东财 push2 被限流/封禁（HTTP 空响应、fetch failed）时兜底。
+// 2026-12-26 实测东财 API 对部分 IP 的 IPv4 / IPv6 都返回 Empty reply，而新浪接口可用。
+const SINA_API = 'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php';
+const SINA_GROUPS: Array<{ node: string; type: number }> = [
+  { node: 'hs_a', type: 1 }, // A 股（含北交所）
+  { node: 'etf_hq_fund', type: 2 }, // ETF
+];
+
+async function fetchSinaPage(node: string, page: number): Promise<any[]> {
+  const url =
+    `${SINA_API}/Market_Center.getHQNodeData?page=${page}&num=${PAGE_SIZE}&sort=symbol&asc=1` +
+    `&node=${encodeURIComponent(node)}&symbol=&_s_r_a=page`;
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const resp = await fetchWithFamilyFallback(url, {
+        headers: { 'User-Agent': AGENT, Referer: 'https://finance.sina.com.cn/' },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} ${resp.statusText}`);
+      const text = await resp.text();
+      let json: any;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        throw new Error(`备用源返回非 JSON（${text.slice(0, 60)}）`);
+      }
+      return Array.isArray(json) ? json : [];
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 3) await sleep(500 * attempt);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
+async function fetchSinaGroup(group: { node: string; type: number }): Promise<StockEntry[]> {
+  const out: StockEntry[] = [];
+  const seen = new Set<string>();
+  for (let page = 1; page <= 200; page++) {
+    const rows = await fetchSinaPage(group.node, page);
+    if (!rows.length) break;
+    for (const item of rows) {
+      const code = String(item.code || item.symbol || '').replace(/^(sh|sz|bj)/i, '').trim();
+      if (!code || seen.has(code)) continue;
+      seen.add(code);
+      out.push({
+        symbol: code,
+        name: String(item.name || '').trim(),
+        ts_code: addSuffix(code),
+        type: group.type,
+      });
+    }
+    if (rows.length < PAGE_SIZE) break;
+    await sleep(40);
+  }
+  return out;
+}
+
+async function fetchAllFromSina(): Promise<StockEntry[]> {
+  const merged: StockEntry[] = [];
+  const seen = new Set<string>();
+  // 串行拉两组，避免同时打太多新浪分页请求（并发时实测会返回空响应）
+  for (const group of SINA_GROUPS) {
+    const list = await fetchSinaGroup(group);
+    for (const item of list) {
+      if (seen.has(item.symbol)) continue;
+      seen.add(item.symbol);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 /** 拉全市场（三组并发），返回合并列表 */
 async function fetchAll(): Promise<StockEntry[]> {
   const groups = await Promise.allSettled(CLIST_GROUPS.map((g) => fetchGroup(g)));
   const merged: StockEntry[] = [];
   const seen = new Set<string>();
+  const failures: string[] = [];
   for (const g of groups) {
     if (g.status !== 'fulfilled') {
-      console.error('[stock-list] 分组拉取失败:', g.reason?.message ?? g.reason);
+      failures.push(String(g.reason?.message ?? g.reason));
       continue;
     }
     for (const item of g.value) {
@@ -152,11 +228,26 @@ async function fetchAll(): Promise<StockEntry[]> {
       merged.push(item);
     }
   }
-  if (!merged.length) throw new Error('全市场列表拉取为空');
-  if (merged.length < MIN_STOCK_COUNT) {
-    throw new Error('全市场列表拉取不完整（仅 ' + merged.length + ' 条）');
+  if (!failures.length && merged.length >= MIN_STOCK_COUNT) return merged;
+
+  console.warn(
+    `[stock-list] 东财列表不可用（${merged.length} 条${failures.length ? `，${failures.length} 组失败` : ''}），尝试新浪备用源`,
+  );
+  try {
+    const fallback = await fetchAllFromSina();
+    if (fallback.length >= MIN_STOCK_COUNT) {
+      console.log(`[stock-list] 已从新浪备用源获取全市场列表 ${fallback.length} 条`);
+      return fallback;
+    }
+    console.warn(`[stock-list] 新浪备用源列表也不完整（${fallback.length} 条）`);
+  } catch (err) {
+    console.warn('[stock-list] 新浪备用源拉取失败:', (err as Error).message);
   }
-  return merged;
+
+  for (const failure of failures) console.error('[stock-list] 分组拉取失败:', failure);
+  if (!merged.length) throw new Error('全市场列表拉取为空');
+  if (failures.length) throw new Error('全市场列表拉取不完整（部分分组失败，已取 ' + merged.length + ' 条）');
+  throw new Error('全市场列表拉取不完整（仅 ' + merged.length + ' 条）');
 }
 
 function writeDisk(list: StockEntry[]) {
@@ -181,11 +272,21 @@ function readDisk(): StockEntry[] | null {
 
 /** 取全市场列表：内存 → 落盘 → 拉取（首请求懒加载） */
 export async function getStockList(): Promise<StockEntry[]> {
-  if (cache && cache.length) return cache;
+  if (cache && cache.length) {
+    await ensureDailyRefresh();
+    return cache;
+  }
   const disk = readDisk();
   if (disk) {
     cache = disk;
-    cacheDate = beijingDateStr();
+    // 用落盘文件的修改时间判断缓存属于哪一天；否则重启后读旧盘会把 cacheDate 当成今天，
+    // 当天的每日刷新就再也不会触发了
+    try {
+      cacheDate = beijingDateStr(fs.statSync(PERSIST_PATH).mtimeMs);
+    } catch {
+      cacheDate = '';
+    }
+    await ensureDailyRefresh();
     return cache;
   }
   cache = await fetchAll();
@@ -209,14 +310,24 @@ async function ensureDailyRefresh() {
   const today = beijingDateStr();
   if (cacheDate === today) return;
   if (beijingHHMM() < 830) return; // 盘前 8:30 后才允许刷新（避免凌晨/深夜重拉）
-  try {
-    await refreshStockList();
-  } catch (err) {
-    console.error('[stock-list] 每日刷新失败:', (err as Error).message);
-  }
-}
+  if (Date.now() < nextRefreshAttemptAt) return;
+  if (refreshInFlight) return refreshInFlight;
 
-// 进程内周期检查（1 分钟粒度，静态数据仅跨日 + 盘前触发一次重拉）
-setInterval(() => {
-  void ensureDailyRefresh();
-}, 60_000);
+  refreshInFlight = (async () => {
+    try {
+      await refreshStockList();
+      refreshFailures = 0;
+      nextRefreshAttemptAt = 0;
+    } catch (err) {
+      refreshFailures += 1;
+      const waitMs = Math.min(REFRESH_RETRY_BASE_MS * 2 ** (refreshFailures - 1), REFRESH_RETRY_MAX_MS);
+      nextRefreshAttemptAt = Date.now() + waitMs;
+      console.error(
+        `[stock-list] 每日刷新失败: ${(err as Error).message}（${Math.round(waitMs / 60000)} 分钟后重试）`,
+      );
+    }
+  })().finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
+}

@@ -10,12 +10,7 @@
  * 与 stock-list.ts 共用东财 clist 全市场接口（fields 扩展行情字段），不引入额外数据源。
  */
 
-import dns from 'node:dns';
-import net from 'node:net';
-
-// 该行情接口的 IPv6 节点拒绝 Node TLS 握手，与 stock-data.ts/stock-list.ts 一致强制 IPv4。
-net.setDefaultAutoSelectFamily(false);
-dns.setDefaultResultOrder('ipv4first');
+import { fetchWithFamilyFallback } from '../../../common/fetch.js';
 
 /** 全市场行情行 */
 export interface MarketRow {
@@ -119,7 +114,7 @@ async function fetchSnapshotPage(page: number): Promise<Array<Record<string, unk
   let lastErr: unknown;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const resp = await fetch(url, {
+      const resp = await fetchWithFamilyFallback(url, {
         headers: { 'User-Agent': AGENT, Referer: 'https://quote.eastmoney.com/' },
         signal: AbortSignal.timeout(10_000),
       });

@@ -17,6 +17,7 @@
 
 import { type Channel, type ChannelConfig, type ChannelStatus, sessionKeyFor as skf } from "./types.js";
 import { GatewayClient } from "../runtime/rpc/client.js";
+import { fetchWithFamilyFallback } from "../common/fetch.js";
 import type { EventFrame } from "../runtime/rpc/protocol.js";
 import type { ChannelNotificationConfig } from "../runtime/rpc/notification-router.js";
 
@@ -210,7 +211,7 @@ export class WechatChannel implements Channel {
   /** 微信 API GET 请求 */
   private async _apiGet<T>(path: string): Promise<T> {
     const url = `${this.baseUrl}${path}?token=${encodeURIComponent(this.botToken)}`;
-    const res = await fetch(url);
+    const res = await fetchWithFamilyFallback(url);
     if (!res.ok) throw new Error(`wechat api GET ${path}: ${res.status}`);
     return res.json() as Promise<T>;
   }
@@ -218,7 +219,7 @@ export class WechatChannel implements Channel {
   /** 微信 API POST 请求 */
   private async _apiPost<T>(path: string, body: unknown): Promise<T> {
     const url = `${this.baseUrl}${path}?token=${encodeURIComponent(this.botToken)}`;
-    const res = await fetch(url, {
+    const res = await fetchWithFamilyFallback(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

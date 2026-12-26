@@ -1,6 +1,6 @@
 # HotWave 热浪
 
-> 面向 A 股市场的个人金融 AI Agent 终端：对话投研、行情工具、模拟/实盘（目前仅支持东方财富）交易、实时监控与定时决策；数据落本地 SQLite，手机 APP 通过扫码配对接入。
+> 面向 A 股市场的个人金融 AI Agent 终端：对话投研、行情工具、模拟/实盘（目前仅支持东方财富）交易、实时监控与定时决策；数据落本地 SQLite，支持桌面端/手机移动端可通过扫码配对接入。
 
 ![Node](https://img.shields.io/badge/node-%3E%3D22-339933)
 ![SQLite](https://img.shields.io/badge/storage-SQLite-003B57)
@@ -425,7 +425,7 @@ hotwave set TRADE_MODE=live LIVE_TRADE_ENABLED=true
 说明：
 
 - 账号密码只用于登录东方财富网页交易接口（`https://jywg.18.cn`），仅存本机 `~/.hotwave/.env`（文件权限 `600`），不会上传到任何地方，也不会随 npm 包分发。
-- 首次登录需要识别验证码：OCR 由内置的 `ddddocr-node` 提供，随 `hotwave` npm 依赖一起安装；`hotwave start` 启动后会在后台校验一次模型与原生依赖（`hotwave ocr status` 可随时查看，`hotwave ocr selftest` 单独跑识别自检）。登录会话缓存在 `~/.hotwave/sessions/eastmoney_trader.session`（25 分钟有效，过期自动重新登录）。登录成功后每 60 秒做一次只读资产查询作为会话心跳，连续 3 次失败会清掉本地有效期并重新登录。
+- 首次登录需要识别验证码：OCR 由内置的 `ddddocr-node` 提供，随 `hotwave` npm 依赖一起安装；`hotwave start` 启动后会在后台校验一次模型与原生依赖（`hotwave ocr status` 可随时查看，`hotwave ocr selftest` 单独跑识别自检）。登录会话缓存在 `~/.hotwave/sessions/eastmoney_trader.session`（25 分钟有效，过期自动重新登录）。登录成功后每 5 分钟做一次只读资产查询作为会话心跳，连续 3 次失败会清掉本地有效期并重新登录。
 - **只查询资金/持仓不需要打开实盘开关**：`GET /api/account/summary?mode=live` 会用同一套账号读取真实资产；`TRADE_MODE` + `LIVE_TRADE_ENABLED` 只决定是否允许下单。
 - 未配置账号时，实盘相关接口返回 `未配置交易账户`，模拟盘不受影响。
 - 请务必先在模拟盘验证策略；实盘风险自负。
@@ -715,7 +715,7 @@ curl http://127.0.0.1:8791/api/health
 
 ## 16. 联系作者
 
-遇到部署、行情数据、交易风控或手机端问题，欢迎加微信交流：
+遇到部署、行情数据、交易风控或桌面/手机端问题，欢迎加微信交流：
 
 <p align="center">
   <img src="docs/assets/author-wechat.jpg" width="320">
