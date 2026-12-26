@@ -1,6 +1,6 @@
 {
   "name": "hotwave",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "面向 A 股市场的金融 AI Agent 终端",
   "keywords": [
     "hotwave",
@@ -69,6 +69,7 @@
     "grammy": "^1.41.1",
     "qrcode": "^1.5.4",
     "tough-cookie": "^6.0.0",
+    "undici": "7.25.0",
     "ws": "^8.19.0"
   },
   "devDependencies": {
