@@ -40,6 +40,44 @@ class ToolExecution {
   }
 }
 
+class ChatAttachment {
+  final String name;
+  final String mimeType;
+  final String kind; // 'image' | 'pdf' | 'docx' | 'doc' | 'text'
+  final int size;
+
+  /// 仅图片有：data:image/...;base64,...（历史展示用）
+  final String? dataUrl;
+
+  const ChatAttachment({
+    required this.name,
+    required this.mimeType,
+    required this.kind,
+    this.size = 0,
+    this.dataUrl,
+  });
+
+  factory ChatAttachment.fromJson(Map<String, dynamic> json) {
+    return ChatAttachment(
+      name: (json['name'] ?? '').toString(),
+      mimeType: (json['mimeType'] ?? 'application/octet-stream').toString(),
+      kind: (json['kind'] ?? 'text').toString(),
+      size: (json['size'] as num?)?.toInt() ?? 0,
+      dataUrl: json['dataUrl'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'name': name,
+      'mimeType': mimeType,
+      'kind': kind,
+      'size': size,
+      if (dataUrl != null) 'dataUrl': dataUrl,
+    };
+  }
+}
+
 class Message {
   final String id;
   final String content;
@@ -51,6 +89,7 @@ class Message {
   final String? errorMessage;
   final String thinkingContent;
   final List<ToolExecution> toolHistory;
+  final List<ChatAttachment> attachments;
 
   Message({
     required this.id,
@@ -63,6 +102,7 @@ class Message {
     this.errorMessage,
     this.thinkingContent = '',
     this.toolHistory = const [],
+    this.attachments = const [],
   });
 
   factory Message.fromJson(Map<String, dynamic> json) {
@@ -82,7 +122,11 @@ class Message {
               ?.map((e) => ToolExecution.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [],
-
+      attachments: (json['attachments'] as List<dynamic>?)
+              ?.whereType<Map>()
+              .map((e) => ChatAttachment.fromJson(Map<String, dynamic>.from(e)))
+              .toList() ??
+          const [],
     );
   }
 
@@ -98,6 +142,7 @@ class Message {
       'errorMessage': errorMessage,
       'thinkingContent': thinkingContent,
       'toolHistory': toolHistory.map((e) => e.toJson()).toList(),
+      'attachments': attachments.map((e) => e.toJson()).toList(),
     };
   }
 
@@ -112,7 +157,7 @@ class Message {
     String? errorMessage,
     String? thinkingContent,
     List<ToolExecution>? toolHistory,
-
+    List<ChatAttachment>? attachments,
   }) {
     return Message(
       id: id ?? this.id,
@@ -125,7 +170,7 @@ class Message {
       errorMessage: errorMessage ?? this.errorMessage,
       thinkingContent: thinkingContent ?? this.thinkingContent,
       toolHistory: toolHistory ?? this.toolHistory,
-
+      attachments: attachments ?? this.attachments,
     );
   }
 }

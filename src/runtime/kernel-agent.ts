@@ -18,6 +18,7 @@ import type { ToolRegistry } from '../kernel/tools.js';
 import { runtimeState } from './state.js';
 import { resolveWorkspaceDir } from '../common/paths.js';
 import { beijingParts, inBeijingTimeWindow, isAshareTradingDay } from '../common/market-time.js';
+import { parseStoredAttachments, storedImageBlocks } from './attachments.js';
 
 type Listener = (event: any) => void;
 
@@ -42,8 +43,24 @@ export type KernelAgentOptions = {
   };
   /** 对话历史落库（不传则仅内存；心跳会话不落库） */
   chatStore?: {
-    history(agentId: string, limit?: number): Array<{ role: 'user' | 'assistant'; content: string; created_at: string }>;
-    append(agentId: string, role: 'user' | 'assistant', content: string, runId?: string, errorMessage?: string): void;
+    history(
+      agentId: string,
+      limit?: number,
+    ): Array<{
+      role: 'user' | 'assistant';
+      content: string;
+      context?: string | null;
+      attachments?: string | null;
+      created_at: string;
+    }>;
+    append(
+      agentId: string,
+      role: 'user' | 'assistant',
+      content: string,
+      runId?: string,
+      errorMessage?: string,
+      extra?: { context?: string; attachments?: string },
+    ): void;
     clear(agentId: string): number;
   };
 };
@@ -92,8 +109,27 @@ export class KernelAgent {
   async run(
     sessionKey: string,
     userMessage: string,
-    opts?: { runId?: string; timeoutMs?: number; maxToolTurns?: number; onEvent?: (event: any) => void },
+    opts?: {
+      runId?: string;
+      timeoutMs?: number;
+      maxToolTurns?: number;
+      onEvent?: (event: any) => void;
+      /** 模型可见的用户消息 content 块（含图片）；缺省用 userMessage 文本 */
+      userContent?: any[];
+      /** 模型可见文本（含文档抽取内容），落库 context 用于重启后回放 */
+      context?: string;
+      /** 落库 attachments 列 JSON */
+      attachments?: string;
+    },
   ): Promise<any> {
+    const hasImages = Array.isArray(opts?.userContent) && opts.userContent.some((b: any) => b?.type === 'image');
+    if (hasImages && !(Array.isArray(this.opts.model?.input) && this.opts.model.input.includes('image'))) {
+      throw new Error(
+        `当前模型「${this.opts.model?.id ?? 'unknown'}」未启用图片输入。` +
+          '若端点支持视觉，请在 ~/.hotwave/.env 设置 HOTWAVE_MODEL_VISION=on 后重启运行时；' +
+          '或改用支持视觉的模型。文档（PDF / Word / 文本）附件不受影响。',
+      );
+    }
     const runId = opts?.runId ?? ('run-' + Date.now());
     // 双通道：心跳用自己的 lane，不占用也不中断对话；对话反过来也不会中断心跳
     const isHeartbeatLane = sessionKey.startsWith('_heartbeat');
@@ -124,11 +160,18 @@ export class KernelAgent {
       : systemPrompt;
     const messages = [
       ...compacted.messages,
-      { role: 'user', content: [{ type: 'text', text: userMessage }], timestamp: Date.now() },
+      { role: 'user', content: opts?.userContent ?? [{ type: 'text', text: userMessage }], timestamp: Date.now() },
     ];
 
     if (!isHeartbeatLane && this.opts.chatStore) {
-      try { this.opts.chatStore.append(this.agentId, 'user', userMessage, runId); } catch { /* ignore */ }
+      try {
+        this.opts.chatStore.append(this.agentId, 'user', userMessage, runId, undefined, {
+          context: opts?.context ?? userMessage,
+          attachments: opts?.attachments,
+        });
+      } catch {
+        /* ignore */
+      }
     }
 
     this.emit({ type: 'agent_start', runId, sessionKey, agentId: this.agentId, model: this.opts.model.id }, opts?.onEvent);
@@ -213,11 +256,16 @@ export class KernelAgent {
     if (heartbeat || !this.opts.chatStore) return [];
     try {
       const rows = this.opts.chatStore.history(this.agentId, 100);
-      const messages = rows.map((r) => ({
-        role: r.role,
-        content: [{ type: 'text', text: r.content }],
-        timestamp: Date.parse(r.created_at + ' UTC') || Date.now(),
-      }));
+      const messages = rows.map((r) => {
+        const attachments = parseStoredAttachments(r.attachments);
+        const content: any[] = [{ type: 'text', text: r.context || r.content }];
+        if (attachments.length) content.push(...storedImageBlocks(r.attachments));
+        return {
+          role: r.role,
+          content,
+          timestamp: Date.parse(r.created_at + ' UTC') || Date.now(),
+        };
+      });
       this.history.set(sessionKey, messages);
       return messages;
     } catch {

@@ -36,6 +36,7 @@ export const CONFIG_SPECS: readonly ConfigSpec[] = [
   // ===== 模型 =====
   { key: 'HOTWAVE_PROVIDER', kind: 'enum', group: GROUPS.model, default: 'anthropic', enumValues: ['anthropic', 'openai', 'google'], doc: '模型服务商' },
   { key: 'HOTWAVE_MODEL', kind: 'string', group: GROUPS.model, doc: '模型 ID（必填，需与 provider 匹配）' },
+  { key: 'HOTWAVE_MODEL_VISION', kind: 'enum', group: GROUPS.model, default: 'auto', enumValues: ['auto', 'on', 'off'], doc: '图片输入能力：auto 按内置模型表判断，on/off 强制开启或关闭（自定义视觉模型用）' },
   { key: 'HOTWAVE_BASE_URL', kind: 'string', group: GROUPS.model, doc: '代理或兼容端点地址，留空用官方默认' },
   { key: 'ANTHROPIC_API_KEY', kind: 'secret', group: GROUPS.model, doc: 'Anthropic Key（provider=anthropic 时必填）' },
   { key: 'OPENAI_API_KEY', kind: 'secret', group: GROUPS.model, doc: 'OpenAI 兼容 Key（provider=openai/google 时必填）' },

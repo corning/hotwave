@@ -107,6 +107,8 @@ export type ChatRow = {
   agent_id: string;
   role: 'user' | 'assistant';
   content: string;
+  context: string | null;
+  attachments: string | null;
   error_message: string | null;
   run_id: string | null;
   created_at: string;
@@ -479,12 +481,29 @@ export class WatchlistStore {
 // ============== 对话历史 ==============
 
 export class ChatStore {
-  append(agentId: string, role: 'user' | 'assistant', content: string, runId?: string, errorMessage?: string): void {
+  append(
+    agentId: string,
+    role: 'user' | 'assistant',
+    content: string,
+    runId?: string,
+    errorMessage?: string,
+    extra?: { context?: string; attachments?: string },
+  ): void {
     if (!content) return;
     try {
       getDatabase()
-        .prepare('INSERT INTO chat_messages (agent_id, role, content, run_id, error_message) VALUES (?, ?, ?, ?, ?)')
-        .run(agentId, role, content, runId ?? null, errorMessage ?? null);
+        .prepare(
+          'INSERT INTO chat_messages (agent_id, role, content, context, attachments, run_id, error_message) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(
+          agentId,
+          role,
+          content,
+          extra?.context ?? null,
+          extra?.attachments ?? null,
+          runId ?? null,
+          errorMessage ?? null,
+        );
     } catch {
       /* 历史落库失败不影响对话 */
     }

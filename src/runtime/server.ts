@@ -30,6 +30,7 @@ import { closeDatabase } from '../data/db.js';
 import { buildRuntime } from './plugins.js';
 import { runtimeState } from './state.js';
 import { buildModel } from './model.js';
+import { AttachmentError, prepareChatInput } from './attachments.js';
 import { startGatewayServer } from './rpc/server.js';
 import { handlers, type GwClient } from './rpc/handlers.js';
 import { KernelAgent } from './kernel-agent.js';
@@ -306,16 +307,36 @@ async function main() {
     }
 
     let body = '';
-    req.on('data', (c) => (body += c));
+    let size = 0;
+    let tooLarge = false;
+    req.on('data', (c) => {
+      size += Buffer.isBuffer(c) ? c.length : Buffer.byteLength(String(c));
+      if (size > 32 * 1024 * 1024) {
+        tooLarge = true;
+        body = '';
+        return;
+      }
+      if (!tooLarge) body += c;
+    });
     await new Promise((r) => req.on('end', r));
+    if (tooLarge) {
+      json(res, 413, { ok: false, message: '消息或附件过大（请求体上限 32 MB）' });
+      return;
+    }
 
     let parsed: any = {};
     try { parsed = JSON.parse(body || '{}'); } catch { /* ignore */ }
-    const content = String(parsed?.content ?? parsed?.message ?? '').trim();
-    if (!content) { json(res, 400, { ok: false, message: 'content required' }); return; }
+    let prepared;
+    try {
+      prepared = await prepareChatInput(parsed?.content ?? parsed?.message, parsed?.attachments);
+    } catch (e) {
+      const message = e instanceof AttachmentError ? e.message : String((e as Error)?.message ?? e);
+      json(res, 400, { ok: false, message });
+      return;
+    }
 
     // 不在调用前写 SSE 头：streamChat 内部会写，避免 writeHead 二次调用
-    await streamChat(req, res, agent, content, 'main');
+    await streamChat(req, res, agent, prepared, 'main');
   });
 
   // 端口固定：只允许一个实例。占用即失败退出（不递延），

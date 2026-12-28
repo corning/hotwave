@@ -192,6 +192,14 @@
                         :y1="g.y"
                         :y2="g.y"
                       />
+                      <line
+                        v-for="g in timelineChart.timeGrid"
+                        :key="'t' + g.slot"
+                        :x1="g.x"
+                        :x2="g.x"
+                        :y1="timelineChart.padT"
+                        :y2="timelineChart.plotBottom"
+                      />
                     </g>
                     <g class="axis">
                       <text
@@ -213,6 +221,26 @@
                     />
                     <polyline class="avg-line" :points="timelineChart.avg" />
                     <polyline class="price-line" :points="timelineChart.price" />
+                    <g class="time-axis">
+                      <line
+                        v-for="t in timelineChart.timeTicks"
+                        :key="'tick-' + t.slot"
+                        class="tick"
+                        :x1="t.x"
+                        :x2="t.x"
+                        :y1="timelineChart.plotBottom"
+                        :y2="timelineChart.plotBottom + 4"
+                      />
+                      <text
+                        v-for="t in timelineChart.timeTicks"
+                        :key="'label-' + t.slot"
+                        :x="t.x"
+                        :y="timelineChart.H - 3"
+                        :text-anchor="t.anchor"
+                      >
+                        {{ t.label }}
+                      </text>
+                    </g>
                   </svg>
                 </template>
                 <div v-else-if="!kline.length" class="empty">暂无 K 线数据</div>
@@ -268,6 +296,7 @@ import {
 } from '../lib/format';
 import { store, toast } from '../lib/store';
 import { beijingMinutes, isAshareTradingDay } from '../../../../src/common/market-time';
+import { TIMELINE_AXIS_MAX, TIMELINE_TICKS, timelineSlot } from '../lib/timeline-axis';
 
 const watchlist = ref<any[]>([]);
 const quotes = ref<Record<string, any>>({});
@@ -660,13 +689,36 @@ const timelineChart = computed(() => {
   const padL = 4;
   const padR = 46;
   const padT = 8;
-  const padB = 10;
-  const empty = { W, H, padL, padR, grid: [], price: '', avg: '', preCloseY: null as number | null };
-  const data = timeline.value.filter((d) => num(d.price) > 0);
-  if (!data.length) return empty;
-  const preClose = num(quote.value?.preClose) || num(data[0].price);
-  const prices = data.map((d) => num(d.price));
-  const avgs = data.map((d) => num(d.avgPrice) || num(d.price));
+  const padB = 24; // 底部留给时间刻度
+  const plotBottom = H - padB;
+  const empty = {
+    W,
+    H,
+    padL,
+    padR,
+    padT,
+    plotBottom,
+    grid: [],
+    timeGrid: [],
+    timeTicks: [],
+    price: '',
+    avg: '',
+    preCloseY: null as number | null,
+  };
+  const points: Array<{ slot: number; price: number; avgPrice: number }> = [];
+  for (const d of timeline.value) {
+    const price = num(d.price);
+    if (!(price > 0)) continue;
+    const slot = timelineSlot(String(d.time ?? ''));
+    // 只画交易时段内的点；盘前、午休、15:30 后的数据丢弃
+    if (slot === null) continue;
+    points.push({ slot, price, avgPrice: num(d.avgPrice) || price });
+  }
+  if (!points.length) return empty;
+
+  const preClose = num(quote.value?.preClose) || points[0].price;
+  const prices = points.map((d) => d.price);
+  const avgs = points.map((d) => d.avgPrice);
   let max = Math.max(...prices, ...avgs, preClose);
   let min = Math.min(...prices, ...avgs, preClose);
   if (!Number.isFinite(max) || !Number.isFinite(min) || max <= 0) return empty;
@@ -677,16 +729,31 @@ const timelineChart = computed(() => {
   const padding = (max - min) * 0.08;
   max += padding;
   min -= padding;
-  const y = (v: number) => padT + ((max - v) / (max - min)) * (H - padT - padB);
-  const x = (i: number) =>
-    data.length <= 1 ? padL + (W - padL - padR) / 2 : padL + (i * (W - padL - padR)) / (data.length - 1);
-  const price = data.map((d, i) => `${x(i)},${y(num(d.price))}`).join(' ');
-  const avg = data.map((d, i) => `${x(i)},${y(avgs[i])}`).join(' ');
+  const y = (v: number) => padT + ((max - v) / (max - min)) * (plotBottom - padT);
+  // 横轴固定为完整交易时段（09:30–11:30 / 13:00–15:00 / 15:00–15:30），
+  // 按真实时间落位，午休不占宽度。盘中未走完的时间段留空，不再把已有数据拉满全天。
+  const x = (slot: number) => padL + (slot * (W - padL - padR)) / TIMELINE_AXIS_MAX;
+  const price = points.map((d) => `${x(d.slot)},${y(d.price)}`).join(' ');
+  const avg = points.map((d) => `${x(d.slot)},${y(d.avgPrice)}`).join(' ');
   const grid = [0, 0.5, 1].map((t) => ({
-    y: padT + (H - padT - padB) * t,
+    y: padT + (plotBottom - padT) * t,
     label: (max - (max - min) * t).toFixed(2),
   }));
-  return { W, H, padL, padR, grid, price, avg, preCloseY: y(preClose) };
+  const timeTicks = TIMELINE_TICKS.map((t) => ({ ...t, x: x(t.slot) }));
+  return {
+    W,
+    H,
+    padL,
+    padR,
+    padT,
+    plotBottom,
+    grid,
+    timeGrid: timeTicks.slice(1, -1),
+    timeTicks,
+    price,
+    avg,
+    preCloseY: y(preClose),
+  };
 });
 
 const ma5 = computed(() => {
@@ -897,10 +964,16 @@ onBeforeUnmount(() => {
   stroke-width: 0.6;
 }
 
-.kline-svg .axis text {
+.kline-svg .axis text,
+.kline-svg .time-axis text {
   fill: var(--text-caption);
   font-size: 9px;
   font-family: var(--font);
+}
+
+.kline-svg .time-axis .tick {
+  stroke: var(--border);
+  stroke-width: 0.6;
 }
 
 .kline-svg .candle line {

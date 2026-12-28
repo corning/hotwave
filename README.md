@@ -28,16 +28,14 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 
 ## 下载客户端安装包
 
-客户端都没有在应用商店分发，安装包托管在 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.8)，可直接下载或手机扫码。
-
-> 客户端 0.2.7 / 1.0.1 在 v0.2.9 中无改动，安装包仍托管在 v0.2.8；核心 0.2.7 的发布说明见 [v0.2.9](https://github.com/corning/hotwave/releases/tag/v0.2.9)。
+客户端都没有在应用商店分发，安装包托管在 [GitHub Releases](https://github.com/corning/hotwave/releases/tag/v0.2.11)，可直接下载或手机扫码。
 
 **手机端**（GitHub Releases 托管）：
 
 | 平台 | 安装包 | 大小 | 说明 |
 |------|--------|------|------|
-| Android | [HotWave-1.0.1-android.apk](https://github.com/corning/hotwave/releases/download/v0.2.8/HotWave-1.0.1-android.apk) | 33 MB | release 构建，当前使用 debug 签名，可直接侧载安装；发布版仅允许 HTTPS（Tailscale） |
-| HarmonyOS | [HotWave-1.0.1-harmonyos.hap](https://github.com/corning/hotwave/releases/download/v0.2.8/HotWave-1.0.1-harmonyos.hap) | 21 MB | 调试签名，需开发者模式，用 `hdc install` 安装 |
+| Android | [HotWave-1.0.2-android.apk](https://github.com/corning/hotwave/releases/download/v0.2.11/HotWave-1.0.2-android.apk) | 33 MB | release 构建，当前使用 debug 签名，可直接侧载安装；发布版仅允许 HTTPS（Tailscale） |
+| HarmonyOS | [HotWave-1.0.2-harmonyos.hap](https://github.com/corning/hotwave/releases/download/v0.2.11/HotWave-1.0.2-harmonyos.hap) | 21 MB | 调试签名，需开发者模式，用 `hdc install` 安装 |
 | iOS | 暂未提供 | — | 可自行下载源码本地编译安装|
 
 **手机扫码直接下载**
@@ -47,18 +45,18 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 | <img src="docs/assets/qrcode-android.png" width="180" alt="Android APK 下载二维码" /> | <img src="docs/assets/qrcode-harmonyos.png" width="180" alt="HarmonyOS HAP 下载二维码" /> |
 | 扫码下载 Android APK（33 MB） | 扫码下载 HarmonyOS HAP（21 MB） |
 
-二维码内容为 GitHub Releases 的安装包直链（`v0.2.8`）
+二维码内容为 GitHub Releases 的安装包直链（`v0.2.11`）
 
-校验：[SHA256SUMS-mobile.txt](https://github.com/corning/hotwave/releases/download/v0.2.8/SHA256SUMS-mobile.txt)。
+校验：[SHA256SUMS-mobile.txt](https://github.com/corning/hotwave/releases/download/v0.2.11/SHA256SUMS-mobile.txt)。
 
 **桌面端**（GitHub Releases 托管）：
 
 | 平台 | 安装包 | 大小 | 说明 |
 |------|--------|------|------|
-| macOS (x64) | [HotWave-0.2.7-macos-x64.dmg](https://github.com/corning/hotwave/releases/download/v0.2.8/HotWave-0.2.7-macos-x64.dmg) | 3.8 MB | Tauri 2 + Vue 3；未签名 / 未公证，首次打开请见下方 [macOS 首次打开说明](#macos-首次打开未签名--未公证) |
-| Windows (x64) | [HotWave-0.2.7-windows-x64-setup.exe](https://github.com/corning/hotwave/releases/download/v0.2.8/HotWave-0.2.7-windows-x64-setup.exe) | 2.3 MB | NSIS 安装包；未签名，SmartScreen 可能提示，首次安装请见下方 [Windows 首次安装说明](#windows-首次安装未签名)；需要 WebView2 运行时（Windows 11 / 新版 Windows 10 自带） |
+| macOS (x64) | [HotWave-0.2.9-macos-x64.dmg](https://github.com/corning/hotwave/releases/download/v0.2.11/HotWave-0.2.9-macos-x64.dmg) | 3.8 MB | Tauri 2 + Vue 3；未签名 / 未公证，首次打开请见下方 [macOS 首次打开说明](#macos-首次打开未签名--未公证) |
+| Windows (x64) | [HotWave-0.2.9-windows-x64-setup.exe](https://github.com/corning/hotwave/releases/download/v0.2.11/HotWave-0.2.9-windows-x64-setup.exe) | 2.3 MB | NSIS 安装包；未签名，SmartScreen 可能提示，首次安装请见下方 [Windows 首次安装说明](#windows-首次安装未签名)；需要 WebView2 运行时（Windows 11 / 新版 Windows 10 自带） |
 
-校验：[SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.8/SHA256SUMS-desktop.txt)。
+校验：[SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.11/SHA256SUMS-desktop.txt)。
 
 ### macOS 首次打开（未签名 / 未公证）
 
@@ -79,7 +77,7 @@ cd apps/mobile && flutter pub get && flutter run   # 可选手机端
 
 ### Windows 首次安装（未签名）
 
-Windows 安装包未签名，浏览器下载后可能弹出「Windows 已保护你的电脑」（Microsoft Defender SmartScreen）。这是 Windows 对未签名、暂无声誉的应用的常规拦截，不代表安装包损坏。请先确认安装包来自本仓库 GitHub Releases，并核对 [SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.8/SHA256SUMS-desktop.txt)，然后按以下方式放行：
+Windows 安装包未签名，浏览器下载后可能弹出「Windows 已保护你的电脑」（Microsoft Defender SmartScreen）。这是 Windows 对未签名、暂无声誉的应用的常规拦截，不代表安装包损坏。请先确认安装包来自本仓库 GitHub Releases，并核对 [SHA256SUMS-desktop.txt](https://github.com/corning/hotwave/releases/download/v0.2.11/SHA256SUMS-desktop.txt)，然后按以下方式放行：
 
 1. 在 SmartScreen 弹窗中点击「更多信息」，再点击「仍要运行」。
 2. 也可以先解除“来自网络”标记再运行：
@@ -87,7 +85,7 @@ Windows 安装包未签名，浏览器下载后可能弹出「Windows 已保护�
    - 或在 PowerShell 中执行：
 
      ```powershell
-     Unblock-File .\HotWave-0.2.7-windows-x64-setup.exe
+     Unblock-File .\HotWave-0.2.9-windows-x64-setup.exe
      ```
 
      然后双击安装。
@@ -164,7 +162,7 @@ HotWave（热浪）是一个面向 A 股市场的个人金融 Agent终端：核�
 
 | 能力 | 说明 |
 |------|------|
-| 对话式投研 | HTTP/SSE 与 WebSocket chat，流式输出推理、工具状态与最终答复 |
+| 对话式投研 | HTTP/SSE 与 WebSocket chat，流式输出推理、工具状态与最终答复；支持图片、PDF、Word、txt 等附件（上传、粘贴、拖拽） |
 | 29 个内置工具 | 9 个行情、10 个交易、6 个文件/命令、3 个长期记忆、1 个 OCR |
 | 内置行情源 | 腾讯 / 东方财富 / 同花顺直连，接口契约与原后端一致 |
 | 模拟盘 / 实盘 | 默认模拟盘；实盘需同时开启 TRADE_MODE=live 与 LIVE_TRADE_ENABLED=true |
@@ -299,6 +297,13 @@ curl http://127.0.0.1:8791/health
 curl http://127.0.0.1:8791/api/health
 ```
 
+终端里也可以直接对话并附加文件（图片、PDF、Word、txt 等）：
+
+```bash
+hotwave chat "总结这份报告" --file report.pdf --image chart.png
+cat question.txt | hotwave chat --file report.pdf
+```
+
 ### 5.3 手机配对（Tailscale）
 
 1. 主机与手机加入同一个 tailnet。(不清楚请点击了解，组建个人私域网络，远程连家里电脑。https://tailscale.com/)
@@ -370,6 +375,7 @@ hotwave unset HOTWAVE_PUBLIC_URL        # 取消（行注释保留，可再次 s
 |------|--------|------|
 | HOTWAVE_PROVIDER | anthropic | anthropic / openai / google |
 | HOTWAVE_MODEL | **必填** | 模型 ID，必须与 provider 匹配；不提供猜测默认值 |
+| HOTWAVE_MODEL_VISION | auto | 图片输入能力：`auto` 按内置模型表判断，`on` / `off` 强制开启或关闭（自定义视觉模型用） |
 | HOTWAVE_BASE_URL | 空 | 代理或兼容端点 |
 | ANTHROPIC_API_KEY / OPENAI_API_KEY | 空 | 按 provider 选择：anthropic 用前者，openai/google 用后者 |
 | AGENT_SYSTEM_PROMPT | 内置 A 股分析师 | 覆盖系统提示 |
@@ -481,7 +487,7 @@ APP: 扫码 → POST /api/pair/redeem { ticket, deviceName, platform }
 | 能力 | 路径 |
 |------|------|
 | 健康检查 | GET /api/health |
-| 对话 | POST /api/chat/send（SSE）、GET /api/chat/history、POST /api/chat/abort |
+| 对话 | POST /api/chat/send（SSE，支持 `attachments`：名称 / MIME / base64）、GET /api/chat/history（返回附件元数据）、POST /api/chat/abort |
 | 状态/事件 | GET /api/agent/state、GET /api/agent/events（SSE） |
 | 监控 | GET /api/monitor/status、POST /api/monitor/subscribe、POST /api/monitor/unsubscribe、GET /api/monitor/alerts（SSE）、GET /api/monitor/search-stocks |
 | 行情 | GET /api/stock/{quote,quote-batch,kline,detail,timeline,trades,f10,hot,search} |
@@ -745,7 +751,7 @@ BSL 参数：
 | 参数 | 值 |
 |------|----|
 | Licensor | Corning |
-| Licensed Work | HotWave Desktop Client 0.2.7 / HotWave Mobile Client 1.0.1（首发 2026-12-09） |
+| Licensed Work | HotWave Desktop Client 0.2.9 / HotWave Mobile Client 1.0.2（首发 2026-12-09） |
 | Additional Use Grant | 个人非商业使用，含自建实例与为个人使用而修改 |
 | Change Date | 2030-12-09 |
 | Change License | MIT License |

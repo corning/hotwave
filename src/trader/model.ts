@@ -39,7 +39,7 @@ export class Position {
      * 持仓
      * @param currentAmount 当前数量
      * @param enableAmount 可用数量
-     * @param incomeBalance 收益余额
+     * @param incomeBalance 浮动盈亏（实盘为券商按含费用成本计算的持仓盈亏）
      * @param costPrice 成本价
      * @param lastPrice 最新价
      * @param marketValue 市值

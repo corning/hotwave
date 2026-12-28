@@ -12,9 +12,11 @@ class ChatService {
 
   /// 发送消息 (同步模式)
   static Future<Map<String, dynamic>?> sendMessage(
-      String agentId, String content) async {
-    final response = await HttpUtil.getInstance()?.post(
-        Api.chatSend, {'agentId': agentId, 'content': content});
+      String agentId, String content,
+      {List<Map<String, dynamic>> attachments = const []}) async {
+    final payload = <String, dynamic>{'agentId': agentId, 'content': content};
+    if (attachments.isNotEmpty) payload['attachments'] = attachments;
+    final response = await HttpUtil.getInstance()?.post(Api.chatSend, payload);
     if (response?.statusCode == 200) {
       return response?.data;
     }
@@ -40,6 +42,7 @@ class ChatService {
   static Future<void Function()> streamChat({
     required String agentId,
     required String content,
+    List<Map<String, dynamic>> attachments = const [],
     required Function(String content) onDelta,
     required Function(int messageId, {String? errorMessage}) onDone,
     required Function(String message) onError,
@@ -74,8 +77,10 @@ class ChatService {
       request.headers.set('Authorization', 'Bearer $token');
       request.headers.contentType = ContentType.json;
       request.headers.set('Accept', 'text/event-stream');
-      request.headers.set('version', '1.0.1');
-      request.add(utf8.encode(jsonEncode({'agentId': agentId, 'content': content})));
+      request.headers.set('version', '1.0.2');
+      final payload = <String, dynamic>{'agentId': agentId, 'content': content};
+      if (attachments.isNotEmpty) payload['attachments'] = attachments;
+      request.add(utf8.encode(jsonEncode(payload)));
       // request.close() 等响应头到达即返回（SSE 立即发 200 + text/event-stream）。
       // 此 timeout 是"等响应头"超时，非接收体超时。
       response = await request.close().timeout(const Duration(seconds: 30));
@@ -103,7 +108,9 @@ class ChatService {
             currentEvent = line.substring(7).trim();
           } else if (line.startsWith('data: ')) {
             currentData = line.substring(6).trim();
-          } else if (line.isEmpty && currentEvent != null && currentData != null) {
+          } else if (line.isEmpty &&
+              currentEvent != null &&
+              currentData != null) {
             // Process complete SSE event
             try {
               final parsed = jsonDecode(currentData!);
@@ -134,7 +141,6 @@ class ChatService {
                 case 'reasoning_delta':
                   onReasoningDelta?.call(parsed['text'] ?? '');
                   break;
-
               }
             } catch (_) {}
             currentEvent = null;
@@ -177,7 +183,6 @@ class ChatService {
               case 'reasoning_delta':
                 onReasoningDelta?.call(parsed['text'] ?? '');
                 break;
-
             }
           } catch (_) {}
         }
@@ -212,8 +217,7 @@ class ChatService {
     if (date != null) params['date'] = date;
     if (before != null) params['before'] = before;
     if (beforeDate != null) params['beforeDate'] = beforeDate;
-    final response =
-        await HttpUtil.getInstance()?.get(Api.chatHistory, params);
+    final response = await HttpUtil.getInstance()?.get(Api.chatHistory, params);
     final data = response?.data;
     if (response?.statusCode == 200 && data is Map) {
       final raw = data['messages'] ?? data['data'] ?? const <dynamic>[];
@@ -229,6 +233,12 @@ class ChatService {
                     timestamp: e['createdAt'] != null
                         ? DateTime.tryParse(e['createdAt']) ?? DateTime.now()
                         : DateTime.now(),
+                    attachments: (e['attachments'] as List<dynamic>?)
+                            ?.whereType<Map>()
+                            .map((x) => ChatAttachment.fromJson(
+                                Map<String, dynamic>.from(x)))
+                            .toList() ??
+                        const [],
                   ))
               .toList()
           : <Message>[];

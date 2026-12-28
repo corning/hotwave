@@ -10,6 +10,7 @@
  *   hotwave unpair    解除手机配对（换机 / 丢失设备时使用）
  *   hotwave devices   查看已配对设备
  *   hotwave export    备份本地数据库
+ *   hotwave chat      与本地运行时对话（支持 --file / --image 附加文件）
  *   hotwave paths     打印路径解析结果（排障用）
  *   hotwave doctor    自检：Node 版本 / 目录 / 配置项 / 端口占用 / 配对
  *   hotwave --version 版本号
@@ -678,6 +679,210 @@ function printPluginHelp(): void {
   );
 }
 
+/**
+ * 与本地运行时对话：支持纯文本、标准输入与 --file/--image 附件。
+ * 通过 /api/chat/send 的 SSE 流式输出到终端。
+ */
+async function cmdChat(args: string[]): Promise<void> {
+  const files: string[] = [];
+  const parts: string[] = [];
+  let baseUrl = '';
+  let token = '';
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--file' || arg === '-f' || arg === '--image') {
+      const file = args[++i];
+      if (!file) {
+        console.error('缺少文件路径：' + arg + ' <path>');
+        process.exitCode = 1;
+        return;
+      }
+      files.push(file);
+    } else if (arg.startsWith('--file=')) {
+      files.push(arg.slice('--file='.length));
+    } else if (arg === '--url') {
+      baseUrl = args[++i] || '';
+    } else if (arg === '--token') {
+      token = args[++i] || '';
+    } else if (arg === '--help' || arg === '-h') {
+      console.log(
+        [
+          '用法: hotwave chat [消息...] [--file <path>]... [--url <url>] [--token <token>]',
+          '',
+          '  --file, -f <path>  附加文件（可重复）：图片 png/jpg/webp/gif、PDF、Word（doc/docx）、',
+          '                     txt/md/csv/json 等文本。--image 为 --file 的别名。',
+          '  --url <url>        运行时地址（默认 http://127.0.0.1:8791 或 AGENT_RUNTIME_PORT）',
+          '  --token <token>    远程运行时的管理员 Token（本机回环默认免 Token）',
+          '',
+          '不写消息时从标准输入读取：cat question.txt | hotwave chat --file report.pdf',
+        ].join('\n'),
+      );
+      return;
+    } else if (arg.startsWith('-')) {
+      console.error('未知参数：' + arg + '（hotwave chat --help 查看用法）');
+      process.exitCode = 1;
+      return;
+    } else {
+      parts.push(arg);
+    }
+  }
+
+  let message = parts.join(' ').trim();
+  if (!message && !files.length) {
+    if (process.stdin.isTTY) {
+      console.error('请输入消息，或使用 --file 附加文件（hotwave chat --help 查看用法）');
+      process.exitCode = 1;
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    message = Buffer.concat(chunks).toString('utf8').trim();
+  }
+  if (!message && !files.length) {
+    console.error('content required');
+    process.exitCode = 1;
+    return;
+  }
+
+  const attachments: Array<{ name: string; data: string }> = [];
+  let total = 0;
+  for (const file of files) {
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(file);
+    } catch {
+      console.error('文件不存在：' + file);
+      process.exitCode = 1;
+      return;
+    }
+    if (!stat.isFile()) {
+      console.error('不是文件：' + file);
+      process.exitCode = 1;
+      return;
+    }
+    total += stat.size;
+    if (stat.size > 15 * 1024 * 1024 || total > 20 * 1024 * 1024) {
+      console.error('附件过大：单个上限 15 MB、合计上限 20 MB（' + file + '）');
+      process.exitCode = 1;
+      return;
+    }
+    attachments.push({ name: path.basename(file), data: fs.readFileSync(file).toString('base64') });
+  }
+
+  // 读取 ~/.hotwave/.env 中的监听地址（不覆盖当前进程的环境变量，命令行优先）
+  const fileEnv = readEnvFile(defaultEnvFile()).values;
+  const host = process.env.AGENT_RUNTIME_HOST || fileEnv.AGENT_RUNTIME_HOST || '127.0.0.1';
+  const port = Number(process.env.AGENT_RUNTIME_PORT || fileEnv.AGENT_RUNTIME_PORT || 8791) || 8791;
+  const url = (baseUrl || 'http://' + (host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host) + ':' + port).replace(
+    /\/+$/,
+    '',
+  );
+  const authToken =
+    token ||
+    process.env.HOTWAVE_GW_TOKEN ||
+    process.env.AGENT_RUNTIME_TOKEN ||
+    fileEnv.HOTWAVE_GW_TOKEN ||
+    fileEnv.AGENT_RUNTIME_TOKEN ||
+    '';
+
+  let response: Response;
+  try {
+    response = await fetch(url + '/api/chat/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        ...(authToken ? { Authorization: 'Bearer ' + authToken } : {}),
+      },
+      body: JSON.stringify({ agentId: 'main', content: message, attachments }),
+    });
+  } catch (e: any) {
+    console.error('无法连接 HotWave 运行时（' + url + '）：' + String(e?.message ?? e));
+    console.error('请先运行 hotwave start');
+    process.exitCode = 1;
+    return;
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  if (!response.ok || !contentType.includes('text/event-stream')) {
+    const raw = await response.text().catch(() => '');
+    let detail = raw;
+    try {
+      const parsed = JSON.parse(raw);
+      detail = String(parsed?.error ?? parsed?.message ?? raw);
+    } catch {
+      /* keep raw */
+    }
+    console.error('请求失败（HTTP ' + response.status + '）：' + detail);
+    process.exitCode = 1;
+    return;
+  }
+  if (!response.body) {
+    console.error('运行时未返回响应流');
+    process.exitCode = 1;
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let eventName = '';
+  let dataLines: string[] = [];
+  let printed = false;
+  let sawError = false;
+  let done = false;
+
+  const flush = () => {
+    if (!eventName || !dataLines.length) {
+      eventName = '';
+      dataLines = [];
+      return;
+    }
+    let payload: any = {};
+    try {
+      payload = JSON.parse(dataLines.join('\n'));
+    } catch {
+      payload = {};
+    }
+    if (eventName === 'delta') {
+      process.stdout.write(String(payload.content ?? ''));
+      printed = true;
+    } else if (eventName === 'final') {
+      if (!printed) {
+        process.stdout.write(String(payload.content ?? ''));
+        printed = true;
+      }
+    } else if (eventName === 'thinking') {
+      process.stderr.write('\n[工具] ' + String(payload.tool ?? '') + ' …\n');
+    } else if (eventName === 'error') {
+      sawError = true;
+      process.stderr.write('\n错误：' + String(payload.message ?? '运行出错') + '\n');
+      process.exitCode = 1;
+    } else if (eventName === 'done') {
+      done = true;
+    }
+    eventName = '';
+    dataLines = [];
+  };
+
+  while (!done) {
+    const { value, done: streamDone } = await reader.read();
+    if (streamDone) break;
+    buffer += decoder.decode(value, { stream: true });
+    let idx: number;
+    while ((idx = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, idx).replace(/\r$/, '');
+      buffer = buffer.slice(idx + 1);
+      if (line === '') flush();
+      else if (line.startsWith('event:')) eventName = line.slice(6).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
+    }
+  }
+  flush();
+  if (printed) process.stdout.write('\n');
+  if (sawError) process.exitCode = 1;
+}
+
 const argv = process.argv.slice(2);
 
 const cmd = argv[0] || 'help';
@@ -729,6 +934,9 @@ switch (cmd) {
     break;
   case 'export':
     cmdExport(argv.slice(1));
+    break;
+  case 'chat':
+    await cmdChat(argv.slice(1));
     break;
   case 'plugin':
   case 'plugins': {
@@ -815,6 +1023,8 @@ switch (cmd) {
         '  unset     取消某项配置（行注释保留，可再次 set 恢复）',
         '  config    列出全部可配置项与当前值',
         '  export    备份本地数据库（可选目标路径）',
+        '  chat      与本地运行时对话，支持 --file / --image 附加图片、PDF、Word、txt 等文件',
+        '            例：hotwave chat "总结这份报告" --file report.pdf --image chart.png',
         '  plugin    管理 DSH 简单宿主工具插件（list / install / uninstall / enable / disable / info）',
         '  paths     打印路径解析结果',
         '  doctor    自检（Node / 目录 / 配置 / 端口 / 配对）',

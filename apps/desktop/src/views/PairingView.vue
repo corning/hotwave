@@ -141,17 +141,17 @@ interface DownloadItem {
   qr: string;
 }
 
-const RELEASE_TAG = 'v0.2.8';
+const RELEASE_TAG = 'v0.2.11';
 const DOWNLOADS = [
   {
     title: 'Android APK',
-    note: 'HotWave 1.0.1 · 约 33 MB',
-    url: `https://github.com/corning/hotwave/releases/download/${RELEASE_TAG}/HotWave-1.0.1-android.apk`,
+    note: 'HotWave 1.0.2 · 约 33 MB',
+    url: `https://github.com/corning/hotwave/releases/download/${RELEASE_TAG}/HotWave-1.0.2-android.apk`,
   },
   {
     title: 'HarmonyOS HAP',
-    note: 'HotWave 1.0.1 · 约 21 MB',
-    url: `https://github.com/corning/hotwave/releases/download/${RELEASE_TAG}/HotWave-1.0.1-harmonyos.hap`,
+    note: 'HotWave 1.0.2 · 约 21 MB',
+    url: `https://github.com/corning/hotwave/releases/download/${RELEASE_TAG}/HotWave-1.0.2-harmonyos.hap`,
   },
 ];
 

@@ -1,6 +1,12 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:tdesign_flutter/tdesign_flutter.dart';
 import 'package:hotwave_app/src/models/message.dart';
 import 'package:hotwave_app/src/models/agent.dart';
@@ -10,6 +16,78 @@ import 'package:hotwave_app/src/store/chat/index.dart';
 import 'package:hotwave_app/src/store/agent/index.dart';
 import 'package:hotwave_app/src/store/global/index.dart';
 import 'widgets/message_bubble.dart';
+
+/// 鸿蒙原生文档选择桥（file_picker 无 OHOS 实现，见 EntryAbility.ets）
+const MethodChannel _ohosFilesChannel = MethodChannel('hotwave/files');
+
+const Map<String, List<String>> _kAttachmentExt = {
+  '.png': ['image/png', 'image'],
+  '.jpg': ['image/jpeg', 'image'],
+  '.jpeg': ['image/jpeg', 'image'],
+  '.webp': ['image/webp', 'image'],
+  '.gif': ['image/gif', 'image'],
+  '.pdf': ['application/pdf', 'pdf'],
+  '.docx': [
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'docx'
+  ],
+  '.doc': ['application/msword', 'doc'],
+  '.txt': ['text/plain', 'text'],
+  '.md': ['text/markdown', 'text'],
+  '.markdown': ['text/markdown', 'text'],
+  '.csv': ['text/csv', 'text'],
+  '.tsv': ['text/tab-separated-values', 'text'],
+  '.json': ['application/json', 'text'],
+  '.log': ['text/plain', 'text'],
+  '.xml': ['application/xml', 'text'],
+  '.yml': ['application/yaml', 'text'],
+  '.yaml': ['application/yaml', 'text'],
+  '.html': ['text/html', 'text'],
+  '.htm': ['text/html', 'text'],
+  '.ini': ['text/plain', 'text'],
+  '.cfg': ['text/plain', 'text'],
+  '.conf': ['text/plain', 'text'],
+  '.sql': ['text/plain', 'text'],
+};
+
+String _extOf(String name) {
+  final i = name.lastIndexOf('.');
+  return i < 0 ? '' : name.substring(i).toLowerCase();
+}
+
+String? _attachmentMimeFromName(String name) =>
+    _kAttachmentExt[_extOf(name)]?[0];
+String? _attachmentKindFromName(String name) =>
+    _kAttachmentExt[_extOf(name)]?[1];
+
+String _attachmentKindLabel(String kind) {
+  switch (kind) {
+    case 'image':
+      return '图片';
+    case 'pdf':
+      return 'PDF';
+    case 'docx':
+    case 'doc':
+      return 'Word';
+    default:
+      return '文本';
+  }
+}
+
+class _PendingAttachment {
+  final ChatAttachment meta;
+
+  /// base64（不含 data URL 前缀）
+  final String data;
+
+  const _PendingAttachment(this.meta, this.data);
+
+  Map<String, dynamic> toRequest() => {
+        'name': meta.name,
+        'mimeType': meta.mimeType,
+        'data': data,
+      };
+}
 
 class ChatPage extends ConsumerStatefulWidget {
   const ChatPage({super.key});
@@ -34,6 +112,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   // 当天历史分页：上滑到顶用 before 游标取更早的（限定 date 当天范围，不跨天）
   bool _loadingMore = false;
   bool _hasMore = true;
+  final List<_PendingAttachment> _pendingAttachments = [];
 
   /// 格式化日期为 YYYY-MM-DD
   String _fmtDate(DateTime dt) =>
@@ -87,7 +166,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
-  Future<void> _scrollToBottom({bool instant = false, bool force = false}) async {
+  Future<void> _scrollToBottom(
+      {bool instant = false, bool force = false}) async {
     // force（初始加载/切换日期）：跳过防抖与手动上滑门控，多帧逼近直至真正到达底部
     // ——ListView.builder 懒加载下 maxScrollExtent 随内容逐帧展开而增长，
     //   单次 jumpTo 会因估算偏差（气泡高度不一）停在中间；
@@ -251,9 +331,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// 打开 TDesign 日历，选定日期后加载该日聊天记录
   void _openCalendar() {
     final now = DateTime.now();
-    final initial = _selectedDate.isNotEmpty
-        ? DateTime.parse(_selectedDate)
-        : now;
+    final initial =
+        _selectedDate.isNotEmpty ? DateTime.parse(_selectedDate) : now;
     final accent = ref.read(brandColor);
     final tc = ref.read(themeColors);
     // TDCalendar 默认背景取 TDTheme.of(context).whiteColor1，暗主题下解析为白色。
@@ -307,9 +386,236 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
+  Widget _buildPendingChip(_PendingAttachment a, ThemeColors tc, bool sending) {
+    return Container(
+      margin: const EdgeInsets.only(right: 6),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: tc.card,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tc.divider),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (a.meta.kind == 'image' && a.meta.dataUrl != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Image.memory(
+                base64Decode(a.data),
+                width: 32,
+                height: 32,
+                fit: BoxFit.cover,
+              ),
+            )
+          else
+            Icon(Icons.insert_drive_file_outlined,
+                size: 18, color: tc.textSecondary),
+          const SizedBox(width: 5),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 110),
+            child: Text(
+              a.meta.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: tc.textPrimary),
+            ),
+          ),
+          GestureDetector(
+            onTap: sending
+                ? null
+                : () => setState(() => _pendingAttachments.remove(a)),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(Icons.close, size: 14, color: tc.textHint),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showAttachmentSheet() async {
+    if (ref.read(isSending)) return;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => SafeArea(
+        child: Container(
+          margin: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: ref.read(themeColors).card,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.image_outlined),
+                title: const Text('选择图片'),
+                subtitle: const Text('支持一次选择多张，自动压缩到 1600px'),
+                onTap: () => Navigator.pop(ctx, 'image'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.attach_file),
+                title: const Text('选择文件'),
+                subtitle: const Text('PDF / Word / txt / md / csv / json 等'),
+                onTap: () => Navigator.pop(ctx, 'file'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.content_paste),
+                title: const Text('粘贴剪贴板文本'),
+                subtitle: const Text('图片请用系统相册选择'),
+                onTap: () => Navigator.pop(ctx, 'paste'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'image') await _pickImages();
+    if (choice == 'file') await _pickFiles();
+    if (choice == 'paste') await _pasteText();
+  }
+
+  Future<void> _pasteText() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text?.trim() ?? '';
+      if (text.isEmpty) {
+        if (mounted) TDToast.showText('剪贴板没有文本', context: context);
+        return;
+      }
+      final cur = _textController.text;
+      _textController.text = cur.isEmpty ? text : '$cur\n$text';
+      _textController.selection =
+          TextSelection.collapsed(offset: _textController.text.length);
+      _focusNode.requestFocus();
+    } catch (_) {
+      if (mounted) TDToast.showText('读取剪贴板失败', context: context);
+    }
+  }
+
+  Future<void> _pickImages() async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickMultiImage(
+        maxWidth: 1600,
+        imageQuality: 82,
+      );
+      for (final x in picked) {
+        final bytes = await x.readAsBytes();
+        final mime =
+            x.mimeType ?? _attachmentMimeFromName(x.name) ?? 'image/jpeg';
+        _addAttachment(
+          name: x.name.isNotEmpty ? x.name : 'image.jpg',
+          mimeType: mime,
+          kind: 'image',
+          bytes: bytes,
+        );
+      }
+    } catch (e) {
+      if (mounted) TDToast.showText('选择图片失败：$e', context: context);
+    }
+  }
+
+  Future<void> _pickFiles() async {
+    try {
+      if (Platform.operatingSystem == 'ohos') {
+        final picked = await _ohosFilesChannel
+            .invokeMethod<List<dynamic>>('pick', {'max': 5});
+        for (final item in picked ?? const []) {
+          if (item is! Map) continue;
+          final name = (item['name'] ?? '').toString();
+          final data = (item['data'] ?? '').toString();
+          final kind = _attachmentKindFromName(name);
+          if (kind == null || data.isEmpty) continue;
+          _addAttachment(
+            name: name,
+            mimeType:
+                _attachmentMimeFromName(name) ?? 'application/octet-stream',
+            kind: kind,
+            bytes: base64Decode(data),
+          );
+        }
+        return;
+      }
+      final result = await FilePicker.platform.pickFiles(
+        allowMultiple: true,
+        withData: true,
+      );
+      if (result == null) return;
+      for (final f in result.files) {
+        final kind = _attachmentKindFromName(f.name);
+        if (kind == null) {
+          if (mounted) {
+            TDToast.showText('不支持的文件类型：${f.name}', context: context);
+          }
+          continue;
+        }
+        var bytes = f.bytes;
+        if (bytes == null && f.path != null) {
+          bytes = await File(f.path!).readAsBytes();
+        }
+        if (bytes == null) continue;
+        final mime =
+            _attachmentMimeFromName(f.name) ?? 'application/octet-stream';
+        _addAttachment(name: f.name, mimeType: mime, kind: kind, bytes: bytes);
+      }
+    } catch (e) {
+      if (mounted) {
+        TDToast.showText('当前平台暂不支持文件选择，请改用图片或桌面端：$e', context: context);
+      }
+    }
+  }
+
+  void _addAttachment({
+    required String name,
+    required String mimeType,
+    required String kind,
+    required List<int> bytes,
+  }) {
+    if (_pendingAttachments.length >= 5) {
+      TDToast.showText('一次最多发送 5 个附件', context: context);
+      return;
+    }
+    final maxBytes = kind == 'image' ? 5 * 1024 * 1024 : 15 * 1024 * 1024;
+    if (bytes.length > maxBytes) {
+      TDToast.showText(
+        '文件过大：$name（上限 ${maxBytes ~/ 1024 ~/ 1024} MB）',
+        context: context,
+      );
+      return;
+    }
+    final used = _pendingAttachments.fold<int>(0, (s, a) => s + a.meta.size);
+    if (used + bytes.length > 20 * 1024 * 1024) {
+      TDToast.showText('附件总大小超过 20 MB', context: context);
+      return;
+    }
+    final base64Data = base64Encode(bytes);
+    final dataUrl =
+        kind == 'image' ? 'data:$mimeType;base64,$base64Data' : null;
+    setState(() {
+      _pendingAttachments.add(
+        _PendingAttachment(
+          ChatAttachment(
+            name: name,
+            mimeType: mimeType,
+            kind: kind,
+            size: bytes.length,
+            dataUrl: dataUrl,
+          ),
+          base64Data,
+        ),
+      );
+    });
+  }
+
   Future<void> _sendMessage() async {
     final text = _textController.text.trim();
-    if (text.isEmpty) return;
+    final pending = List<_PendingAttachment>.from(_pendingAttachments);
+    if (text.isEmpty && pending.isEmpty) return;
 
     final agent = ref.read(selectedAgent);
     if (agent == null) {
@@ -323,17 +629,26 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     // 添加用户消息
     final ts = DateTime.now().millisecondsSinceEpoch;
+    final displayText = text.isNotEmpty
+        ? text
+        : pending
+            .map((a) => '[${_attachmentKindLabel(a.meta.kind)}] ${a.meta.name}')
+            .join('\n');
     final userMessage = Message(
       id: '${ts}_user',
-      content: text,
+      content: displayText,
       role: 'user',
       agentId: agent.id,
       agentName: agent.name,
       timestamp: DateTime.now(),
+      attachments: pending.map((a) => a.meta).toList(),
     );
 
     ref.read(messagesProvider.notifier).addMessage(userMessage);
     _textController.clear();
+    setState(() {
+      _pendingAttachments.clear();
+    });
     _scrollToBottom();
 
     // 创建空的 assistant 消息（流式占位）
@@ -356,6 +671,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _cancelStream = ChatService.streamChat(
       agentId: agent.id,
       content: text,
+      attachments: pending.map((a) => a.toRequest()).toList(),
       onDelta: (token) {
         if (!mounted) return;
         ref.read(messagesProvider.notifier).appendToMessage(assistantId, token);
@@ -364,7 +680,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       onFinal: (content) {
         if (!mounted) return;
         // 服务端 final 文本已含股票/指数可点击链接，替换流式累积的原始文本
-        ref.read(messagesProvider.notifier).replaceMessageContent(assistantId, content);
+        ref
+            .read(messagesProvider.notifier)
+            .replaceMessageContent(assistantId, content);
         _scrollToBottom(instant: true);
       },
       onDone: (messageId, {errorMessage}) {
@@ -374,17 +692,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         if (errorMessage != null) {
           // Stream ended with error — record error on the assistant message
           final current = ref.read(messagesProvider).firstWhere(
-            (m) => m.id == assistantId,
-            orElse: () => assistantMessage,
-          );
+                (m) => m.id == assistantId,
+                orElse: () => assistantMessage,
+              );
           final hasContent = current.content.isNotEmpty;
           ref.read(messagesProvider.notifier).updateMessage(
-            current.copyWith(
-              content: hasContent ? current.content : '抱歉，$errorMessage',
-              isStreaming: false,
-              errorMessage: errorMessage,
-            ),
-          );
+                current.copyWith(
+                  content: hasContent ? current.content : '抱歉，$errorMessage',
+                  isStreaming: false,
+                  errorMessage: errorMessage,
+                ),
+              );
         } else {
           ref.read(messagesProvider.notifier).finalizeMessage(assistantId);
         }
@@ -420,24 +738,27 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         // 仅设状态栏显示"思考中..."。真实工具执行时 tool 非空，正常记录工具历史。
         ref.read(thinkingTool.notifier).state = tool.isEmpty ? '思考中...' : tool;
         if (tool.isNotEmpty) {
-          ref.read(messagesProvider.notifier).addToolToMessage(assistantId, tool);
+          ref
+              .read(messagesProvider.notifier)
+              .addToolToMessage(assistantId, tool);
         }
       },
       onThinkingDone: ({bool isError = false}) {
         if (!mounted) return;
         ref.read(isThinking.notifier).state = false;
         ref.read(thinkingTool.notifier).state = '';
-        ref.read(messagesProvider.notifier).updateLastToolStatus(
-            assistantId, isError ? 'error' : 'done');
+        ref
+            .read(messagesProvider.notifier)
+            .updateLastToolStatus(assistantId, isError ? 'error' : 'done');
       },
       onReasoningDelta: (text) {
         if (!mounted) return;
-        ref.read(messagesProvider.notifier).appendThinkingToMessage(assistantId, text);
+        ref
+            .read(messagesProvider.notifier)
+            .appendThinkingToMessage(assistantId, text);
       },
     );
   }
-
-
 
   @override
   Widget build(BuildContext context) {
@@ -505,9 +826,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         ),
                         if (_selectedDate.isNotEmpty)
                           Text(
-                            _selectedDate == _todayStr()
-                                ? '今天'
-                                : _selectedDate,
+                            _selectedDate == _todayStr() ? '今天' : _selectedDate,
                             style: TextStyle(
                               fontSize: 11,
                               color: tc.textTertiary,
@@ -630,72 +949,103 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   ),
                 ],
               ),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: tc.card,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: TextField(
-                        controller: _textController,
-                        focusNode: _focusNode,
-                        maxLines: 4,
-                        minLines: 1,
-                        decoration: InputDecoration(
-                          hintText: '输入消息...',
-                          hintStyle: TextStyle(
-                            color: tc.textHint,
-                            fontSize: 15,
-                          ),
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
-                          ),
-                        ),
-                        style: TextStyle(
-                          fontSize: 15,
-                          color: tc.textPrimary,
+                  if (_pendingAttachments.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: _pendingAttachments
+                              .map((a) => _buildPendingChip(a, tc, sending))
+                              .toList(),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  // 发送按钮
-                  GestureDetector(
-                    onTap: streaming
-                        ? _stopStreaming
-                        : (sending ? null : _sendMessage),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: sending
-                            ? tc.disabled
-                            : (streaming ? const Color(0xFFE34D59) : accent),
-                        borderRadius: BorderRadius.circular(20),
+                  Row(
+                    children: [
+                      // 附件按钮
+                      GestureDetector(
+                        onTap: sending ? null : _showAttachmentSheet,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Icon(
+                            Icons.add_circle_outline,
+                            size: 26,
+                            color: tc.textSecondary,
+                          ),
+                        ),
                       ),
-                      child: sending
-                          ? const Center(
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
+                      Expanded(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: tc.card,
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: TextField(
+                            controller: _textController,
+                            focusNode: _focusNode,
+                            maxLines: 4,
+                            minLines: 1,
+                            decoration: InputDecoration(
+                              hintText: '输入消息...',
+                              hintStyle: TextStyle(
+                                color: tc.textHint,
+                                fontSize: 15,
                               ),
-                            )
-                          : Center(
-                              child: Icon(
-                                streaming ? Icons.stop : Icons.send,
-                                color: Colors.white,
-                                size: 18,
+                              border: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 10,
                               ),
                             ),
-                    ),
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: tc.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      // 发送按钮
+                      GestureDetector(
+                        onTap: streaming
+                            ? _stopStreaming
+                            : (sending ? null : _sendMessage),
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: sending
+                                ? tc.disabled
+                                : (streaming
+                                    ? const Color(0xFFE34D59)
+                                    : accent),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: sending
+                              ? const Center(
+                                  child: SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                )
+                              : Center(
+                                  child: Icon(
+                                    streaming ? Icons.stop : Icons.send,
+                                    color: Colors.white,
+                                    size: 18,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

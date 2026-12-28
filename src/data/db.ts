@@ -91,6 +91,10 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   agent_id TEXT NOT NULL,
   role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
   content TEXT NOT NULL DEFAULT '',
+  -- 模型可见上下文（含文档附件抽取文本）；为空时回退 content
+  context TEXT,
+  -- 附件元数据 JSON（图片含 data URL，用于历史展示与重启后回放）
+  attachments TEXT,
   error_message TEXT,
   run_id TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -135,6 +139,17 @@ const MIGRATIONS: Migration[] = [
         'CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_agent_run_role ' +
           'ON chat_messages(agent_id, run_id, role) WHERE run_id IS NOT NULL',
       );
+    },
+  },
+  {
+    version: 2,
+    name: 'chat-messages-attachments',
+    apply(database) {
+      const columns = (database.prepare('PRAGMA table_info(chat_messages)').all() as Array<{ name: string }>).map(
+        (c) => c.name,
+      );
+      if (!columns.includes('context')) database.exec('ALTER TABLE chat_messages ADD COLUMN context TEXT');
+      if (!columns.includes('attachments')) database.exec('ALTER TABLE chat_messages ADD COLUMN attachments TEXT');
     },
   },
 ];

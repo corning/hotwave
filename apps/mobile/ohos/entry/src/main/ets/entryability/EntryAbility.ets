@@ -23,10 +23,14 @@ import MethodCall from '@ohos/flutter_ohos/src/main/ets/plugin/common/MethodCall
 import Log from '@ohos/flutter_ohos/src/main/ets/util/Log';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { picker, fileIo } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
 
 const TAG = 'HotwaveScan';
 /** 与 Dart 侧 pair_page.dart 的 MethodChannel('hotwave/scan') 保持一致 */
 const SCAN_CHANNEL = 'hotwave/scan';
+/** 与 Dart 侧 chat.dart 的 MethodChannel('hotwave/files') 保持一致 */
+const FILES_CHANNEL = 'hotwave/files';
 /** ScanKit：用户主动取消 */
 const SCAN_CANCELLED = 1000500002;
 
@@ -66,6 +70,71 @@ class ScanHandler implements MethodCallHandler {
   }
 }
 
+/**
+ * 鸿蒙原生文档选择桥。
+ *
+ * file_picker 没有 OHOS 实现，直接调用会抛 MissingPluginException。
+ * 这里用系统 DocumentViewPicker 选择 PDF / Word / 文本文件，读取为 base64 回传 Flutter，
+ * 由 Dart 侧统一做类型、大小校验并发送给运行时。
+ */
+class FilePickerHandler implements MethodCallHandler {
+  private ability: FlutterAbility;
+
+  constructor(ability: FlutterAbility) {
+    this.ability = ability;
+  }
+
+  async onMethodCall(call: MethodCall, result: MethodResult): Promise<void> {
+    if (call.method !== 'pick') {
+      result.notImplemented();
+      return;
+    }
+    try {
+      const max = Number(call.argument('max') ?? 5);
+      const options = new picker.DocumentSelectOptions();
+      options.maxSelectNumber = Math.max(1, Math.min(5, max));
+      options.fileSuffixFilters = [
+        '.pdf', '.doc', '.docx', '.txt', '.md', '.csv', '.json',
+        '.log', '.xml', '.yml', '.yaml', '.html', '.htm',
+        '.ini', '.cfg', '.conf', '.sql'
+      ];
+      const documentPicker = new picker.DocumentViewPicker(this.ability.context);
+      const uris: Array<string> = await documentPicker.select(options);
+      const files: Array<Map<string, string>> = [];
+      for (const uri of uris) {
+        let name = uri.substring(uri.lastIndexOf('/') + 1);
+        try {
+          name = decodeURIComponent(name);
+        } catch (e) {
+          /* 保留原始文件名 */
+        }
+        const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+        try {
+          const stat = fileIo.statSync(file.fd);
+          if (stat.size > 15 * 1024 * 1024) {
+            result.error('too_large', `文件过大：${name}（上限 15 MB）`, null);
+            return;
+          }
+          const buffer = new ArrayBuffer(stat.size);
+          fileIo.readSync(file.fd, buffer);
+          const base64 = new util.Base64Helper().encodeToStringSync(new Uint8Array(buffer));
+          const item = new Map<string, string>();
+          item.set('name', name);
+          item.set('data', base64);
+          files.push(item);
+        } finally {
+          fileIo.closeSync(file);
+        }
+      }
+      result.success(files);
+    } catch (e) {
+      const err = e as BusinessError;
+      Log.e(TAG, `pick files failed: code=${err.code} message=${err.message}`);
+      result.error(String(err.code ?? 'pick_failed'), err.message ?? 'pick files failed', null);
+    }
+  }
+}
+
 export default class EntryAbility extends FlutterAbility {
   configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
@@ -77,5 +146,11 @@ export default class EntryAbility extends FlutterAbility {
       SCAN_CHANNEL
     );
     channel.setMethodCallHandler(new ScanHandler(this));
+
+    const filesChannel = new MethodChannel(
+      flutterEngine.getDartExecutor().getBinaryMessenger(),
+      FILES_CHANNEL
+    );
+    filesChannel.setMethodCallHandler(new FilePickerHandler(this));
   }
 }

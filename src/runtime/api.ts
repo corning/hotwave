@@ -16,6 +16,7 @@ import { runtimeState } from './state.js';
 import { beijingDateStr, beijingDayEndUtc, beijingDayStartUtc } from '../common/market-time.js';
 import { authorizeHttp, type AuthContext } from './auth.js';
 import { ensureOcrRuntime, ocrStatusSummary } from '../common/ocr.js';
+import { AttachmentError, parseStoredAttachments, prepareChatInput } from './attachments.js';
 
 export type ApiDeps = {
   runtime: Runtime;
@@ -38,6 +39,8 @@ function fail(res: ServerResponse, code: number, error: string): void {
 }
 
 const MAX_BODY_BYTES = 1_000_000;
+/** 聊天请求需要携带 base64 附件：20MB 原始文件编码后约 27MB，留出 JSON 余量。 */
+const MAX_CHAT_BODY_BYTES = 32 * 1024 * 1024;
 
 async function readJson(req: IncomingMessage): Promise<any> {
   let body = '';
@@ -57,6 +60,34 @@ async function readJson(req: IncomingMessage): Promise<any> {
   });
   try {
     return JSON.parse(body || '{}');
+  } catch {
+    return {};
+  }
+}
+
+/** 读取 JSON 并允许更大的请求体；超限时返回 { __tooLarge: true }（不提前销毁连接，避免客户端写入报错）。 */
+async function readJsonLimited(req: IncomingMessage, maxBytes: number): Promise<any> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let tooLarge = false;
+  await new Promise<void>((resolve) => {
+    req.on('data', (c) => {
+      const chunk = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      size += chunk.length;
+      if (size > maxBytes) {
+        tooLarge = true;
+        chunks.length = 0;
+        return;
+      }
+      if (!tooLarge) chunks.push(chunk);
+    });
+    req.on('end', resolve);
+    req.on('close', resolve);
+    req.on('error', resolve);
+  });
+  if (tooLarge) return { __tooLarge: true };
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
   } catch {
     return {};
   }
@@ -155,10 +186,20 @@ export async function handleClientApi(
 
   // ---- 对话 ----
   if (p === '/api/chat/send' && method === 'POST') {
-    const body = await readJson(req);
-    const content = String(body?.content ?? body?.message ?? '').trim();
-    if (!content) { fail(res, 400, 'content required'); return true; }
-    await streamChat(req, res, deps.agent, content, 'main');
+    const body = await readJsonLimited(req, MAX_CHAT_BODY_BYTES);
+    if (body?.__tooLarge) {
+      fail(res, 413, '消息或附件过大（请求体上限 32 MB）');
+      return true;
+    }
+    let prepared;
+    try {
+      prepared = await prepareChatInput(body?.content ?? body?.message, body?.attachments);
+    } catch (e) {
+      if (e instanceof AttachmentError) fail(res, 400, e.message);
+      else fail(res, 500, String((e as Error)?.message ?? e));
+      return true;
+    }
+    await streamChat(req, res, deps.agent, prepared, 'main');
     return true;
   }
   if (p === '/api/chat/history' && method === 'GET') {
@@ -191,6 +232,7 @@ export async function handleClientApi(
           role: row.role,
           agentId: row.agent_id,
           content: row.content,
+          attachments: parseStoredAttachments(row.attachments),
           createdAt: new Date(row.created_at.replace(' ', 'T') + 'Z').toISOString(),
         })),
       hasMore,

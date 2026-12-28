@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -45,11 +47,12 @@ class MessageBubble extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // 思考/推理内容（可折叠，默认收起）
-                  if (hasThinking)
-                    _buildThinkingSection(context, tc),
+                  if (hasThinking) _buildThinkingSection(context, tc),
                   // 工具执行历史
-                  if (hasTools)
-                    _buildToolHistory(context, accent, tc),
+                  if (hasTools) _buildToolHistory(context, accent, tc),
+                  // 附件（图片缩略图 / 文件卡片）
+                  if (message.attachments.isNotEmpty)
+                    _buildAttachments(tc, isUser),
                   // Markdown 正文
                   _buildMarkdownBody(context, ref, message.content, tc,
                       isUser: isUser),
@@ -100,6 +103,67 @@ class MessageBubble extends ConsumerWidget {
     );
   }
 
+  Widget _buildAttachments(ThemeColors tc, bool isUser) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        alignment: isUser ? WrapAlignment.end : WrapAlignment.start,
+        children: message.attachments.map((a) {
+          if (a.kind == 'image' && a.dataUrl != null) {
+            try {
+              final bytes = base64Decode(a.dataUrl!.split(',').last);
+              return ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.memory(
+                  bytes,
+                  width: 180,
+                  height: 180,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                ),
+              );
+            } catch (_) {
+              /* 图片数据损坏时退化为文件卡片 */
+            }
+          }
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color:
+                  isUser ? Colors.white.withOpacity(0.16) : tc.markdownCodeBg,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.insert_drive_file_outlined,
+                  size: 14,
+                  color: isUser ? Colors.white70 : tc.textSecondary,
+                ),
+                const SizedBox(width: 4),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 160),
+                  child: Text(
+                    a.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isUser ? Colors.white : tc.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   /// 可折叠的推理/思考内容区域
   Widget _buildThinkingSection(BuildContext context, ThemeColors tc) {
     return Padding(
@@ -116,7 +180,8 @@ class MessageBubble extends ConsumerWidget {
             highlightColor: Colors.transparent,
           ),
           child: ExpansionTile(
-            tilePadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+            tilePadding:
+                const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
             childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
             minTileHeight: 32,
             initiallyExpanded: false,
@@ -372,8 +437,7 @@ class MessageBubble extends ConsumerWidget {
               tc: tc,
               textColor: textColor,
               accent: accent,
-              onLinkTap: (label, href) =>
-                  _handleLinkTap(context, label, href),
+              onLinkTap: (label, href) => _handleLinkTap(context, label, href),
             ),
       ],
     );

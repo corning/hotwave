@@ -83,7 +83,24 @@
           <div v-for="m in messages" :key="m.id" class="msg" :class="m.role">
             <template v-if="m.role === 'user'">
               <div class="msg-user">
-                <div class="bubble">{{ m.content }}</div>
+                <div class="bubble">
+                  <div v-if="m.attachments && m.attachments.length" class="msg-attachments">
+                    <template v-for="(a, ai) in m.attachments" :key="ai">
+                      <img
+                        v-if="a.kind === 'image' && a.dataUrl"
+                        class="msg-image"
+                        :src="a.dataUrl"
+                        :alt="a.name"
+                        :title="a.name"
+                      />
+                      <div v-else class="msg-file" :title="a.name">
+                        <AppIcon name="file-text" :size="14" />
+                        <span>{{ a.name }}</span>
+                      </div>
+                    </template>
+                  </div>
+                  <div v-if="m.content" class="bubble-text">{{ m.content }}</div>
+                </div>
               </div>
             </template>
             <template v-else>
@@ -124,7 +141,31 @@
     </div>
 
     <div class="composer-wrap">
-      <form class="composer" @submit.prevent="send">
+      <form
+        class="composer"
+        :class="{ dragging }"
+        @submit.prevent="send"
+        @dragover.prevent="dragging = true"
+        @dragenter.prevent="dragging = true"
+        @dragleave.prevent="onDragLeave"
+        @drop.prevent="onDrop"
+      >
+        <div v-if="pendingAttachments.length" class="composer-attachments">
+          <div v-for="a in pendingAttachments" :key="a.id" class="attachment-chip" :title="a.name">
+            <img v-if="a.kind === 'image' && a.dataUrl" class="attachment-thumb" :src="a.dataUrl" alt="" />
+            <AppIcon v-else name="file-text" :size="14" />
+            <span class="attachment-name">{{ a.name }}</span>
+            <button
+              type="button"
+              class="attachment-remove"
+              title="移除"
+              :disabled="sending"
+              @click="removeAttachment(a.id)"
+            >
+              <AppIcon name="x" :size="11" />
+            </button>
+          </div>
+        </div>
         <textarea
           ref="textareaEl"
           v-model="input"
@@ -133,9 +174,27 @@
           placeholder="问点什么，例如：分析今天大盘，或帮我看看自选股表现"
           @keydown="onKeydown"
           @input="autoGrow"
+          @paste="onPaste"
         ></textarea>
         <div class="composer-bar">
           <div class="composer-meta">
+            <button
+              type="button"
+              class="attach-btn"
+              title="添加图片或文件（也可粘贴、拖拽）"
+              :disabled="sending"
+              @click="pickFiles"
+            >
+              <AppIcon name="paperclip" :size="15" />
+            </button>
+            <input
+              ref="fileInputEl"
+              class="file-input"
+              type="file"
+              multiple
+              :accept="ACCEPT"
+              @change="onFilePicked"
+            />
             <span class="meta-pill" :class="{ on: sending }">
               <i class="dot"></i>{{ sending ? '生成中…' : 'HotWave Agent' }}
             </span>
@@ -147,12 +206,20 @@
           <button v-if="sending" type="button" class="send-btn stop" title="停止生成" @click="stop">
             ■
           </button>
-          <button v-else type="submit" class="send-btn" :disabled="!input.trim()" title="发送（Enter）">
+          <button
+            v-else
+            type="submit"
+            class="send-btn"
+            :disabled="(!input.trim() && !pendingAttachments.length) || sending"
+            title="发送（Enter）"
+          >
             <AppIcon name="arrow-up" :size="16" />
           </button>
         </div>
       </form>
-      <div class="composer-foot">Enter 发送 · Shift+Enter 换行 · 内容由 AI 生成，投资决策请谨慎</div>
+      <div class="composer-foot">
+        Enter 发送 · Shift+Enter 换行 · 可粘贴/拖拽图片与 PDF、Word、txt 文件 · 内容由 AI 生成，投资决策请谨慎
+      </div>
     </div>
   </div>
 </template>
@@ -169,16 +236,67 @@ interface ToolRun {
   status: 'running' | 'done' | 'error';
 }
 
+type AttachmentKind = 'image' | 'pdf' | 'docx' | 'doc' | 'text';
+
+interface StoredAttachment {
+  name: string;
+  mimeType: string;
+  kind: AttachmentKind;
+  size: number;
+  dataUrl?: string;
+}
+
+interface PendingAttachment extends StoredAttachment {
+  id: string;
+  /** base64（不含 data URL 前缀），发送给运行时 */
+  data: string;
+}
+
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   createdAt?: string;
+  attachments?: StoredAttachment[];
   reasoning?: string;
   tools?: ToolRun[];
   streaming?: boolean;
   error?: string;
 }
+
+const ACCEPT =
+  'image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yml,.yaml,.html,.htm,.ini,.cfg,.conf,.sql';
+const MAX_ATTACHMENTS = 5;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
+const EXT_INFO: Record<string, { mime: string; kind: AttachmentKind }> = {
+  '.png': { mime: 'image/png', kind: 'image' },
+  '.jpg': { mime: 'image/jpeg', kind: 'image' },
+  '.jpeg': { mime: 'image/jpeg', kind: 'image' },
+  '.webp': { mime: 'image/webp', kind: 'image' },
+  '.gif': { mime: 'image/gif', kind: 'image' },
+  '.pdf': { mime: 'application/pdf', kind: 'pdf' },
+  '.docx': { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', kind: 'docx' },
+  '.doc': { mime: 'application/msword', kind: 'doc' },
+  '.txt': { mime: 'text/plain', kind: 'text' },
+  '.md': { mime: 'text/markdown', kind: 'text' },
+  '.markdown': { mime: 'text/markdown', kind: 'text' },
+  '.csv': { mime: 'text/csv', kind: 'text' },
+  '.tsv': { mime: 'text/tab-separated-values', kind: 'text' },
+  '.json': { mime: 'application/json', kind: 'text' },
+  '.log': { mime: 'text/plain', kind: 'text' },
+  '.xml': { mime: 'application/xml', kind: 'text' },
+  '.yml': { mime: 'application/yaml', kind: 'text' },
+  '.yaml': { mime: 'application/yaml', kind: 'text' },
+  '.html': { mime: 'text/html', kind: 'text' },
+  '.htm': { mime: 'text/html', kind: 'text' },
+  '.ini': { mime: 'text/plain', kind: 'text' },
+  '.cfg': { mime: 'text/plain', kind: 'text' },
+  '.conf': { mime: 'text/plain', kind: 'text' },
+  '.sql': { mime: 'text/plain', kind: 'text' },
+};
+const KIND_LABEL: Record<AttachmentKind, string> = { image: '图片', pdf: 'PDF', docx: 'Word', doc: 'Word', text: '文本' };
 
 const messages = ref<ChatMessage[]>([]);
 const loading = ref(true);
@@ -187,6 +305,9 @@ const hasMore = ref(false);
 const input = ref('');
 const date = ref('');
 const sending = ref(false);
+const pendingAttachments = ref<PendingAttachment[]>([]);
+const dragging = ref(false);
+const fileInputEl = ref<HTMLInputElement | null>(null);
 const scrollEl = ref<HTMLElement | null>(null);
 const bottomEl = ref<HTMLElement | null>(null);
 const textareaEl = ref<HTMLTextAreaElement | null>(null);
@@ -231,6 +352,7 @@ function mapRow(row: any): ChatMessage {
     id: String(row.id ?? `${Date.now()}-${Math.random()}`),
     role: row.role === 'user' ? 'user' : 'assistant',
     content: String(row.content ?? ''),
+    attachments: Array.isArray(row.attachments) ? row.attachments : [],
     createdAt: row.createdAt,
   };
 }
@@ -325,18 +447,178 @@ function updateStreamingScroll() {
   }
 }
 
+function classifyFile(file: File): { mime: string; kind: AttachmentKind } | null {
+  const ext = '.' + (file.name.split('.').pop() || '').toLowerCase();
+  const info = EXT_INFO[ext];
+  const declared = (file.type || '').toLowerCase();
+  if (info) {
+    const mime = info.kind === 'image' && /^image\/(png|jpeg|webp|gif)$/.test(declared) ? declared : info.mime;
+    return { mime, kind: info.kind };
+  }
+  if (/^image\/(png|jpeg|webp|gif)$/.test(declared)) return { mime: declared, kind: 'image' };
+  if (declared === 'application/pdf') return { mime: declared, kind: 'pdf' };
+  if (declared === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    return { mime: declared, kind: 'docx' };
+  }
+  if (declared === 'application/msword') return { mime: declared, kind: 'doc' };
+  if (declared.startsWith('text/') || declared === 'application/json') return { mime: declared, kind: 'text' };
+  return null;
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('read failed'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('image load failed'));
+    img.src = src;
+  });
+}
+
+/** 图片过大时缩到最长边 1600px 的 JPEG，避免请求体与历史库过大。 */
+async function normalizeImage(
+  file: File,
+  dataUrl: string,
+  mime: string,
+): Promise<{ dataUrl: string; mime: string }> {
+  if (mime === 'image/gif') return { dataUrl, mime };
+  try {
+    const img = await loadImage(dataUrl);
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    if (scale === 1 && file.size <= 1.5 * 1024 * 1024) return { dataUrl, mime };
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+    canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { dataUrl, mime };
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return { dataUrl: canvas.toDataURL('image/jpeg', 0.85), mime: 'image/jpeg' };
+  } catch {
+    return { dataUrl, mime };
+  }
+}
+
+async function addFiles(files: File[]) {
+  if (sending.value) return;
+  for (const file of files) {
+    if (pendingAttachments.value.length >= MAX_ATTACHMENTS) {
+      toast(`一次最多发送 ${MAX_ATTACHMENTS} 个附件`, 'error');
+      break;
+    }
+    const cls = classifyFile(file);
+    if (!cls) {
+      toast(`不支持的文件类型：${file.name}`, 'error');
+      continue;
+    }
+    const limit = cls.kind === 'image' ? MAX_IMAGE_BYTES : MAX_FILE_BYTES;
+    if (file.size > limit) {
+      toast(`文件过大：${file.name}（上限 ${Math.round(limit / 1024 / 1024)} MB）`, 'error');
+      continue;
+    }
+    const used = pendingAttachments.value.reduce((sum, a) => sum + a.size, 0);
+    if (used + file.size > MAX_TOTAL_BYTES) {
+      toast('附件总大小超过 20 MB', 'error');
+      break;
+    }
+    try {
+      let dataUrl = await readAsDataUrl(file);
+      let mime = cls.mime;
+      if (cls.kind === 'image') {
+        const normalized = await normalizeImage(file, dataUrl, mime);
+        dataUrl = normalized.dataUrl;
+        mime = normalized.mime;
+      }
+      const comma = dataUrl.indexOf(',');
+      if (comma < 0) throw new Error('invalid data url');
+      const data = dataUrl.slice(comma + 1);
+      pendingAttachments.value.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: file.name,
+        mimeType: mime,
+        kind: cls.kind,
+        size: Math.floor((data.length * 3) / 4),
+        dataUrl,
+        data,
+      });
+    } catch {
+      toast(`读取文件失败：${file.name}`, 'error');
+    }
+  }
+}
+
+function pickFiles() {
+  fileInputEl.value?.click();
+}
+
+function onFilePicked(e: Event) {
+  const target = e.target as HTMLInputElement;
+  const files = Array.from(target.files || []);
+  target.value = '';
+  if (files.length) void addFiles(files);
+}
+
+function removeAttachment(id: string) {
+  pendingAttachments.value = pendingAttachments.value.filter((a) => a.id !== id);
+}
+
+function onPaste(e: ClipboardEvent) {
+  const files: File[] = [];
+  const items = e.clipboardData?.items;
+  if (items) {
+    for (const item of Array.from(items)) {
+      if (item.kind !== 'file') continue;
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+  }
+  if (!files.length) return;
+  e.preventDefault();
+  void addFiles(files);
+}
+
+function onDrop(e: DragEvent) {
+  dragging.value = false;
+  const files = Array.from(e.dataTransfer?.files || []);
+  if (files.length) void addFiles(files);
+}
+
+function onDragLeave(e: DragEvent) {
+  const current = e.currentTarget as HTMLElement | null;
+  const next = e.relatedTarget as Node | null;
+  if (!current || !next || !current.contains(next)) dragging.value = false;
+}
+
 async function send() {
   const text = input.value.trim();
-  if (!text || sending.value) return;
+  if ((!text && !pendingAttachments.value.length) || sending.value) return;
 
+  const pending = pendingAttachments.value.slice();
   input.value = '';
+  pendingAttachments.value = [];
   void nextTick(autoGrow);
   pinned.value = true;
 
   messages.value.push({
     id: `u-${Date.now()}`,
     role: 'user',
-    content: text,
+    content: text || pending.map((a) => `[${KIND_LABEL[a.kind]}] ${a.name}`).join('\n'),
+    attachments: pending.map((a) => ({
+      name: a.name,
+      mimeType: a.mimeType,
+      kind: a.kind,
+      size: a.size,
+      dataUrl: a.dataUrl,
+    })),
     createdAt: new Date().toISOString(),
   });
   messages.value.push({
@@ -351,7 +633,8 @@ async function send() {
   await nextTick();
   scrollToBottom();
 
-  stopStream = startSse('/api/chat/send', { method: 'POST', body: { agentId: 'main', content: text } }, (event, data) => {
+  const attachments = pending.map((a) => ({ name: a.name, mimeType: a.mimeType, data: a.data }));
+  stopStream = startSse('/api/chat/send', { method: 'POST', body: { agentId: 'main', content: text, attachments } }, (event, data) => {
     const cur = messages.value[messages.value.length - 1];
     if (!cur) return;
     switch (event) {

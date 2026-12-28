@@ -127,6 +127,24 @@ function encryptData(pwd: string): string {
 }
 
 /**
+ * 解析东财接口的数字字段。
+ * 空串 / 缺失 / 非法值返回 NaN，由调用方决定是否走回退算法。
+ */
+function parseNumber(value: unknown): number {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+    if (typeof value !== 'string') return NaN;
+    const text = value.replace(/,/g, '').trim();
+    if (!text) return NaN;
+    const n = Number(text);
+    return Number.isFinite(n) ? n : NaN;
+}
+
+/** 金额四舍五入到分，避免浮点乘法产生 0.000000000002 这类尾差 */
+function roundMoney(value: number): number {
+    return Math.round(value * 100) / 100;
+}
+
+/**
  * 东方财富交易客户端选项
  */
 export interface EastMoneyTraderOptions {
@@ -578,13 +596,31 @@ export class EastMoneyTrader extends WebTrader {
 
         const positionList: Position[] = [];
         for (const pos of serverPositions) {
+            const amount = parseInt(pos.Zqsl, 10) || 0;
+            const costPrice = parseNumber(pos.Cbjg);
+            const lastPrice = parseNumber(pos.Zxjg);
+
+            // 浮动盈亏：东财持仓列表的 Ljyk 是券商按持仓成本（含费用）算好的盈亏，
+            // 不是当日盈亏（Drljyk）；优先原样展示，缺失时才按（现价 - 成本价）× 数量估算。
+            const brokerPnl = parseNumber(pos.Ljyk);
+            const estimatedPnl = (lastPrice - costPrice) * amount;
+            const incomeBalance = Number.isFinite(brokerPnl)
+                ? brokerPnl
+                : Number.isFinite(estimatedPnl) ? roundMoney(estimatedPnl) : 0;
+
+            // 市值同样优先用券商返回的 Zxsz，缺失时再按最新价估算
+            const brokerMarketValue = parseNumber(pos.Zxsz);
+            const marketValue = Number.isFinite(brokerMarketValue)
+                ? brokerMarketValue
+                : Number.isFinite(lastPrice) ? roundMoney(lastPrice * amount) : 0;
+
             positionList.push(new Position(
-                parseInt(pos.Zqsl),           // 当前数量
-                parseInt(pos.Kysl),           // 可用数量
-                0,                            // 收益余额
-                parseFloat(pos.Cbjg),         // 成本价
-                parseFloat(pos.Zxjg),         // 最新价
-                parseFloat(pos.Zxjg) * parseInt(pos.Zqsl), // 市值
+                amount,                       // 当前数量
+                parseInt(pos.Kysl, 10) || 0,  // 可用数量
+                incomeBalance,                // 浮动盈亏
+                costPrice,                    // 成本价
+                lastPrice,                    // 最新价
+                marketValue,                  // 市值
                 'random',                     // 持仓字符串
                 pos.Zqdm,                     // 股票代码
                 pos.Zqmc                      // 股票名称

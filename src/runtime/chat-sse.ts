@@ -8,6 +8,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { frame, doneFrame, heartbeatFrame } from '../kernel/sse.js';
 import { runtimeState } from './state.js';
+import type { PreparedChatInput } from './attachments.js';
 
 export type ChatAgent = {
   run(sessionKey: string, message: string, opts?: any): Promise<{ text: string; turns: number; toolCalls: number; runId: string }>;
@@ -17,7 +18,7 @@ export async function streamChat(
   req: IncomingMessage,
   res: ServerResponse,
   agent: ChatAgent,
-  content: string,
+  content: string | PreparedChatInput,
   sessionKey = 'main',
 ): Promise<void> {
   if (!res.headersSent) {
@@ -47,7 +48,17 @@ export async function streamChat(
 
   let errorSent = false;
   try {
-    const result = await agent.run(sessionKey, content, {
+    const displayText = typeof content === 'string' ? content : content.text;
+    const attachmentOpts =
+      typeof content === 'string'
+        ? {}
+        : {
+            userContent: content.modelContent,
+            context: content.modelText,
+            attachments: content.attachmentsJson,
+          };
+    const result = await agent.run(sessionKey, displayText, {
+      ...attachmentOpts,
       onEvent: (e: any) => {
         switch (e.type) {
           case 'message_delta':
